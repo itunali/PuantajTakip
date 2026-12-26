@@ -1,28 +1,48 @@
 # Puantaj Takip (Android)
 
-GPS konumuna veya işyeri Wi-Fi ağına (SSID) göre mesai giriş-çıkış takibi yapan, **sabah işyerine gelince otomatik giriş / akşam uzaklaşınca otomatik çıkış** kaydeden, tarih ve saati telefon saatinden değil doğrudan **GPS uydusundan** okuyan ve ay sonunda **Excel uyumlu CSV + A4 PDF** raporunu e-posta uygulamasına hazır şekilde aktaran Native Android (Kotlin + Jetpack Compose) uygulaması.
+[![Android CI & Release](https://github.com/itunali/PuantajTakip/actions/workflows/android-ci.yml/badge.svg)](https://github.com/itunali/PuantajTakip/actions/workflows/android-ci.yml)
+
+GPS konumuna veya işyeri Wi-Fi ağına (SSID) göre mesai giriş-çıkış takibi yapan, **sabah işyerine gelince otomatik giriş / akşam uzaklaşınca otomatik çıkış** kaydeden, tarih ve saati telefon saatinden değil doğrudan **GPS uydusundan** okuyan, **Yönetici PIN Kilidi** ile hile önleyen ve ay sonunda **Excel uyumlu CSV + A4 PDF** raporunu e-posta uygulamasına hazır şekilde aktaran Native Android (Kotlin + Jetpack Compose) uygulaması.
 
 ## Özellikler
 
 - **Sabah Otomatik Giriş & Akşam Otomatik Çıkış (Geofence)**:
-  - İşyeri GPS koordinatı ve yarıçapı tanımlandığında Android `GeofencingClient` ile arka planda giriş (`ENTER`) ve çıkış (`EXIT`) olaylarını takip eder.
-  - Sabah belirlenen saat aralığında (varsayılan `06:00–13:59`) işyeri alanına girildiğinde otomatik giriş, akşam saat aralığında (varsayılan `15:00–23:59`) işyerinden uzaklaşıldığında otomatik çıkış oluşturur (öğle molası ve 10 dk altı GPS sıçrama korumalı).
+  - İşyeri GPS koordinatı ve yarıçapı (maks. **50 m**) tanımlandığında Android `GeofencingClient` ile arka planda giriş (`ENTER`) ve çıkış (`EXIT`) olaylarını takip eder.
+  - Kutucuksuz, kaydırıcı (`RangeSlider`) ve hızlı vardiya şablonlarıyla kolayca ayarlanan sabah/akşam saat aralıkları (öğle molası ve 10 dk altı GPS sıçrama korumalı).
   - Otomatik kayıt oluşturulduğunda **sessiz bildirim** (`IMPORTANCE_LOW`, ses/titreşim kapalı) gönderir.
 - **Telefon Saatinden Bağımsız GPS Uydu Saati**:
   - Tüm giriş/çıkış tarih ve saatleri doğrudan GNSS NMEA (`$GNRMC`/`$GPRMC`/`$GNZDA`) ve `LocationManager.GPS_PROVIDER` uydu saatinden okunur (`Europe/Istanbul` sabit saat dilimi).
-  - Kapalı alanlar için uydu saati, kernel monoton sayacı (`SystemClock.elapsedRealtime`) ve `BOOT_COUNT` ile sabitlenir; telefonun tarih/saat ayarı değiştirilse bile kayıtlar manipüle edilemez ve ana ekranda saat uyumsuzluğu uyarısı gösterilir.
-- **Manuel GPS & Wi-Fi Doğrulama**:
-  - 4 doğrulama modu: `GPS veya Wi-Fi`, `Sadece GPS`, `Sadece Wi-Fi`, `GPS ve Wi-Fi (İkisi Birden)`.
-  - İstenildiğinde **Sabah Giriş Yap** ve **Akşam Çıkış Yap** düğmeleriyle manuel kayıt yapılabilir.
+  - Kapalı alanlar için uydu saati, kernel monoton sayacı (`SystemClock.elapsedRealtime`) ve `BOOT_COUNT` ile sabitlenir; telefonun tarih/saat ayarı değiştirilse bile kayıtlar manipüle edilemez.
+- **Yönetici Kilidi (Hile Önleme)**:
+  - İşyeri adresi, GPS koordinatları, yarıçap (15–50 m), Wi-Fi SSID listesi, doğrulama kuralı, rapor alıcı e-postası ve kayıt silme yetkisi tuzlanmış **SHA-256 PIN** kilidi ile korunur (5 hatalı denemede 30 sn bekleme + arka plana geçince otomatik kilit).
 - **Ay Sonu Raporlama (CSV + PDF) ve Bildirim**:
   - Türkçe Excel uyumlu (UTF-8 BOM, `;` ayırıcılı) `.csv` ve çok sayfalı A4 `.pdf` raporlarında `Kayıt Türü` (`Otomatik`/`Manuel`) ve `Saat Kaynağı` (`GPS Uydu Saati`) bilgileri yer alır.
   - Her ayın son günü bildirim gönderir; bildirime dokununca Gmail/Outlook gibi e-posta uygulamasını alıcı, konu, özet ve iki dosya ekiyle hazır açar.
 
-## Derleme
+## Yerel Derleme
 
 ```bash
+# Birim testleri + Debug APK
 ./gradlew testDebugUnitTest assembleDebug
+
+# İmzalı Production AAB + APK (keystore.properties tanımlıysa)
+./gradlew testReleaseUnitTest lintVitalRelease bundleRelease assembleRelease
 ```
 
-Derlenen debug APK dosyası:
-`app/build/outputs/apk/debug/app-debug.apk`
+## GitHub Actions CI/CD
+
+[`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml) iş akışı:
+- `main` dalına yapılan her push/PR'da tüm birim testlerini, Lint kontrolünü, Debug APK ve Release AAB/APK derlemelerini otomatik çalıştırır ve **Actions → Artifacts** altında indirilebilir olarak sunar.
+- `v*` etiketi (ör. `git tag v1.0.0 && git push origin v1.0.0`) gönderildiğinde `.aab` ve `.apk` dosyalarını ekli olarak otomatik **GitHub Release** oluşturur.
+
+### İmzalı Release Derlemesi İçin Opsiyonel GitHub Secrets
+GitHub deposunda **Settings → Secrets and variables → Actions** altına aşağıdaki 4 secret eklendiğinde CI doğrudan imzalı Google Play `.aab` ve `.apk` üretir (ekli değilse imzasız release derler):
+
+| Secret Adı | Açıklama |
+|---|---|
+| `KEYSTORE_BASE64` | `base64 -w0 upload-keystore.jks` çıktısı |
+| `KEYSTORE_PASSWORD` | Keystore parolası |
+| `KEY_ALIAS` | Anahtar takma adı (örn. `puantaj-upload`) |
+| `KEY_PASSWORD` | Anahtar parolası |
+
+Google Play yayınlama adımları için [GOOGLE_PLAY_RELEASE_GUIDE.md](GOOGLE_PLAY_RELEASE_GUIDE.md) dosyasına bakın.

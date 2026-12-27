@@ -17,6 +17,10 @@
 -keep class com.google.android.gms.location.** { *; }
 -dontwarn com.google.android.gms.**
 
+# Keep zip4j AES-256 encryption classes
+-keep class net.lingala.zip4j.** { *; }
+-dontwarn net.lingala.zip4j.**
+
 # Keep line numbers for crash stack traces in Play Console
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

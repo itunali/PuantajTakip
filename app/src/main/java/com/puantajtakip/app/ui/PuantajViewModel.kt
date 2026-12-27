@@ -178,6 +178,9 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
             lockoutUntilElapsedMs = 0L
             _adminLockoutSeconds.value = 0
             _isAdminUnlocked.value = true
+            viewModelScope.launch {
+                settingsRepo.sealVerifiedAdminPinIfMissing(pin)
+            }
             _snackbarMessage.value = "Yönetici modu açıldı."
             onResult(true, null)
         } else {
@@ -458,20 +461,36 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
         if (_isBusyAction.value) return
         viewModelScope.launch {
             _isBusyAction.value = true
+            var pinChars: CharArray? = null
             try {
                 val currentSettings = settingsRepo.getSettings()
+                if (!currentSettings.isAdminLockConfigured) {
+                    _snackbarMessage.value =
+                        "Raporlar yalnızca Yönetici PIN'i ile şifrelenerek gönderilebilir. Önce Ayarlar'dan Yönetici PIN'i belirleyin."
+                    return@launch
+                }
+
+                pinChars = settingsRepo.unsealAdminPinForReportEncryption()
+                if (pinChars == null || pinChars.isEmpty()) {
+                    _snackbarMessage.value =
+                        "Rapor şifreleme anahtarını etkinleştirmek için Ayarlar ekranında bir kez Yönetici Girişi (PIN) yapın."
+                    return@launch
+                }
+
                 val records = attendanceRepo.getMonthRecords(targetMonth)
-                val generated = reportExporter.generateReports(
+                val generated = reportExporter.generateEncryptedReport(
                     yearMonth = targetMonth,
                     records = records,
                     employeeName = currentSettings.employeeName,
-                    workplaceAddress = currentSettings.workplaceAddress
+                    workplaceAddress = currentSettings.workplaceAddress,
+                    adminPinChars = pinChars
                 )
-                val emailIntent = reportExporter.buildEmailShareIntent(generated, currentSettings)
+                val emailIntent = reportExporter.buildEncryptedEmailShareIntent(generated, currentSettings)
                 _pendingEmailIntent.value = emailIntent
             } catch (e: Exception) {
-                _snackbarMessage.value = "Rapor oluşturulamadı: ${e.message ?: "Bilinmeyen hata"}"
+                _snackbarMessage.value = "Şifreli rapor oluşturulamadı: ${e.message ?: "Bilinmeyen hata"}"
             } finally {
+                pinChars?.fill('\u0000')
                 _isBusyAction.value = false
             }
         }

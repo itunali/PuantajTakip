@@ -71,7 +71,36 @@ object ReportTextBuilder {
 
     fun buildSubject(summary: MonthlyReportSummary): String {
         val employeePart = summary.employeeName.takeIf { it.isNotBlank() }?.let { " - $it" } ?: ""
-        return "Puantaj Raporu - ${summary.monthTitleTr}$employeePart"
+        return "Puantaj Raporu (Şifreli) - ${summary.monthTitleTr}$employeePart"
+    }
+
+    /**
+     * Confidentiality-preserving email body for encrypted report delivery.
+     * Detailed daily attendance rows are NEVER exposed in plaintext in the email body;
+     * they are only accessible inside the AES-256 encrypted ZIP attachment using the Admin PIN.
+     */
+    fun buildEncryptedEmailBody(summary: MonthlyReportSummary): String {
+        val sb = StringBuilder()
+        sb.appendLine("Merhaba,")
+        sb.appendLine()
+        sb.appendLine("${summary.monthTitleTr} dönemine ait aylık puantaj raporları (Excel uyumlu CSV ve PDF), güvenliğiniz için Yönetici PIN kodu ile AES-256 şifrelenmiş ZIP arşivi olarak ekte sunulmuştur.")
+        sb.appendLine()
+        if (summary.employeeName.isNotBlank()) {
+            sb.appendLine("Çalışan: ${summary.employeeName}")
+        }
+        if (summary.workplaceAddress.isNotBlank()) {
+            sb.appendLine("İşyeri: ${summary.workplaceAddress}")
+        }
+        sb.appendLine("Dönem: ${summary.monthTitleTr}")
+        sb.appendLine("Kayıt Adedi: ${summary.records.size}")
+        sb.appendLine("Zaman Doğrulama: GPS Uydu Saati (Europe/Istanbul)")
+        sb.appendLine()
+        sb.appendLine("Dosyayı Açma Talimatı:")
+        sb.appendLine("• Ekteki .zip dosyasını bilgisayarınızda (Windows 11, 7-Zip, WinRAR, macOS) veya telefonunuzda açarken uygulama ayarlarında belirlediğiniz Yönetici PIN kodunu girin.")
+        sb.appendLine("• PIN kodu güvenlik nedeniyle e-posta içeriğinde paylaşılmamaktadır.")
+        sb.appendLine()
+        sb.appendLine("Puantaj Takip uygulaması ile oluşturulmuştur.")
+        return sb.toString()
     }
 
     fun buildEmailBody(

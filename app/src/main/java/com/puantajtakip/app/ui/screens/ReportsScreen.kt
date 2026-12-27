@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -27,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +57,7 @@ fun ReportsScreen(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onExportEmail: () -> Unit,
+    onOpenSettings: () -> Unit,
     onDeleteRecord: (Long) -> Unit,
     onUpdateNote: (Long, String) -> Unit
 ) {
@@ -131,7 +134,7 @@ fun ReportsScreen(
             }
         }
 
-        // Export Email Action Button (CSV + PDF)
+        // Encrypted Export Email Action Button (AES-256 ZIP: CSV + PDF)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -139,37 +142,66 @@ fun ReportsScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Ay Sonu E-posta Raporu",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Şifreli Ay Sonu E-posta Raporu (AES-256)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
+                    val infoText = when {
+                        !settings.isAdminLockConfigured ->
+                            "Şifreli gönderim için önce Ayarlar'dan Yönetici PIN kodu belirlenmelidir. Rapor ekleri yalnızca Yönetici PIN'i ile açılabilir."
+                        !settings.isReportEncryptionReady ->
+                            "Rapor şifreleme kasasını etkinleştirmek için Ayarlar'da bir kez Yönetici Girişi (PIN) yapın."
+                        settings.recipientEmail.isNotBlank() ->
+                            "Alıcı: ${settings.recipientEmail} • CSV + PDF dosyaları Yönetici PIN'i ile AES-256 şifreli ZIP olarak eklenir."
+                        else ->
+                            "CSV + PDF dosyaları Yönetici PIN'i ile AES-256 şifreli ZIP olarak eklenir. Sadece doğru PIN'i giren yönetici açabilir."
+                    }
                     Text(
-                        text = if (settings.recipientEmail.isNotBlank()) {
-                            "Alıcı: ${settings.recipientEmail} • CSV (Excel) + PDF dosyaları eklenir."
-                        } else {
-                            "Ayarlar ekranından alıcı e-posta tanımlayabilirsiniz. Yine de raporları paylaşabilirsiniz."
-                        },
+                        text = infoText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                     )
                     Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = onExportEmail,
-                        enabled = !isBusy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Email, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "E-posta ile Gönder (CSV + PDF)",
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    if (settings.isReportEncryptionReady) {
+                        Button(
+                            onClick = onExportEmail,
+                            enabled = !isBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Email, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Şifreli Rapor Gönder (ZIP: CSV + PDF)",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (!settings.isAdminLockConfigured) "Ayarlar'da Yönetici PIN'i Belirle"
+                                else "Ayarlar'da Yönetici Girişi Yap"
+                            )
+                        }
                     }
                 }
             }

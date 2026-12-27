@@ -45,7 +45,10 @@ data class WorkplaceSettings(
     val eveningAutoEndHour: Int = 23,
     /** Salted SHA-256 admin PIN metadata (when non-blank, workplace settings are locked against employee edits) */
     val adminPinHash: String = "",
-    val adminPinSalt: String = ""
+    val adminPinSalt: String = "",
+    /** AndroidKeyStore AES-256-GCM sealed Admin PIN used strictly in RAM to encrypt outgoing reports */
+    val adminPinCiphertext: String = "",
+    val adminPinIv: String = ""
 ) {
     /** Effective GPS radius clamped strictly between MIN_ALLOWED_RADIUS_METERS and MAX_ALLOWED_RADIUS_METERS */
     val effectiveRadiusMeters: Float
@@ -53,6 +56,9 @@ data class WorkplaceSettings(
 
     val isAdminLockConfigured: Boolean
         get() = adminPinHash.isNotBlank() && adminPinSalt.isNotBlank()
+
+    val isReportEncryptionReady: Boolean
+        get() = isAdminLockConfigured && adminPinCiphertext.isNotBlank() && adminPinIv.isNotBlank()
 
     val hasGpsConfigured: Boolean
         get() = officeLatitude != null && officeLongitude != null

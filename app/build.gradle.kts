@@ -22,8 +22,8 @@ android {
         applicationId = "com.puantajtakip.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -111,6 +111,9 @@ dependencies {
     // Location services (GPS & Geofencing)
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    // AES-256 password-protected ZIP report encryption
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

@@ -37,6 +37,8 @@ class SettingsRepository(private val context: Context) {
         val EVENING_AUTO_END_HOUR = intPreferencesKey("evening_auto_end_hour")
         val ADMIN_PIN_HASH = stringPreferencesKey("admin_pin_hash")
         val ADMIN_PIN_SALT = stringPreferencesKey("admin_pin_salt")
+        val ADMIN_PIN_CIPHERTEXT = stringPreferencesKey("admin_pin_ciphertext")
+        val ADMIN_PIN_IV = stringPreferencesKey("admin_pin_iv")
     }
 
     val settingsFlow: Flow<WorkplaceSettings> = context.settingsDataStore.data.map { prefs ->
@@ -62,16 +64,14 @@ class SettingsRepository(private val context: Context) {
             eveningAutoStartHour = prefs[Keys.EVENING_AUTO_START_HOUR] ?: 15,
             eveningAutoEndHour = prefs[Keys.EVENING_AUTO_END_HOUR] ?: 23,
             adminPinHash = prefs[Keys.ADMIN_PIN_HASH] ?: "",
-            adminPinSalt = prefs[Keys.ADMIN_PIN_SALT] ?: ""
+            adminPinSalt = prefs[Keys.ADMIN_PIN_SALT] ?: "",
+            adminPinCiphertext = prefs[Keys.ADMIN_PIN_CIPHERTEXT] ?: "",
+            adminPinIv = prefs[Keys.ADMIN_PIN_IV] ?: ""
         )
     }
 
     suspend fun getSettings(): WorkplaceSettings = settingsFlow.first()
 
-    /**
-     * Saves employee-editable preferences ONLY (employee name & month-end reminder time).
-     * Never modifies admin-protected workplace address, GPS, Wi-Fi, email, or verification rules.
-     */
     suspend fun saveEmployeeSettings(
         employeeName: String,
         monthEndReminderEnabled: Boolean,
@@ -86,10 +86,6 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    /**
-     * Saves all settings including admin-protected workplace address, GPS coordinates,
-     * 50m-capped radius, Wi-Fi SSIDs, recipient email, and auto-tracking windows.
-     */
     suspend fun saveAdminSettings(settings: WorkplaceSettings) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.EMPLOYEE_NAME] = settings.employeeName.trim()
@@ -122,9 +118,36 @@ class SettingsRepository(private val context: Context) {
         }
         val salt = AdminPinHasher.generateSaltBase64()
         val hash = AdminPinHasher.hashPin(newPin, salt)
+        val sealed = AdminPinVault.seal(newPin)
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.ADMIN_PIN_HASH] = hash
             prefs[Keys.ADMIN_PIN_SALT] = salt
+            prefs[Keys.ADMIN_PIN_CIPHERTEXT] = sealed.ciphertextBase64
+            prefs[Keys.ADMIN_PIN_IV] = sealed.ivBase64
         }
+    }
+
+    /**
+     * Seamlessly upgrades installations from <= v1.1.0 (which had PIN hash without Keystore vault)
+     * as soon as the manager unlocks Admin Mode with their valid PIN.
+     */
+    suspend fun sealVerifiedAdminPinIfMissing(verifiedPin: String) {
+        val current = getSettings()
+        if (current.isReportEncryptionReady) return
+        val sealed = AdminPinVault.seal(verifiedPin)
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.ADMIN_PIN_CIPHERTEXT] = sealed.ciphertextBase64
+            prefs[Keys.ADMIN_PIN_IV] = sealed.ivBase64
+        }
+    }
+
+    /**
+     * Unseals the Admin PIN strictly into RAM for encrypting outgoing monthly report attachments.
+     * Caller MUST wipe the returned [CharArray] in a finally block.
+     */
+    suspend fun unsealAdminPinForReportEncryption(): CharArray? {
+        val current = getSettings()
+        if (!current.isReportEncryptionReady) return null
+        return AdminPinVault.unsealToCharArray(current.adminPinCiphertext, current.adminPinIv)
     }
 }

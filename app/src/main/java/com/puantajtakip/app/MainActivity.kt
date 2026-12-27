@@ -265,6 +265,7 @@ private fun PuantajRootScreen(
                     onPreviousMonth = { viewModel.shiftSelectedMonth(-1) },
                     onNextMonth = { viewModel.shiftSelectedMonth(1) },
                     onExportEmail = { viewModel.exportAndPrepareEmail() },
+                    onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
                     onDeleteRecord = viewModel::deleteRecord,
                     onUpdateNote = viewModel::updateRecordNote
                 )

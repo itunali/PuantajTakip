@@ -12,7 +12,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.puantajtakip.app.MainActivity
-import com.puantajtakip.app.data.model.AttendanceRecord
 import com.puantajtakip.app.report.MonthlyReportSummary
 import java.time.YearMonth
 
@@ -69,9 +68,8 @@ object MonthEndNotificationHelper {
         )
 
         val recipientHint = recipientEmail.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-        val totalStr = AttendanceRecord.formatDuration(summary.totalMinutes)
-        val bodyText = "${summary.monthTitleTr}: ${summary.distinctWorkDays} gün, toplam $totalStr. " +
-            "CSV ve PDF raporlarını e-posta uygulamasıyla göndermek için dokunun$recipientHint."
+        val bodyText = "${summary.monthTitleTr} dönemi için ${summary.records.size} kayıt hazır. " +
+            "Yönetici PIN'i ile AES-256 şifreli raporu (CSV + PDF) e-posta ile göndermek için dokunun$recipientHint."
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_email)

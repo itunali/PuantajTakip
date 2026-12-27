@@ -7,29 +7,34 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.puantajtakip.app.data.model.AttendanceRecord
 import com.puantajtakip.app.data.settings.WorkplaceSettings
+import com.puantajtakip.app.time.TrustedGpsTimestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.YearMonth
 import java.time.ZoneId
 
-data class GeneratedReportFiles(
-    val csvFile: File,
-    val pdfFile: File,
-    val csvUri: Uri,
-    val pdfUri: Uri,
+data class GeneratedEncryptedReport(
+    val zipFile: File,
+    val zipUri: Uri,
     val summary: MonthlyReportSummary
 )
 
 class ReportEmailExporter(private val context: Context) {
 
-    suspend fun generateReports(
+    /**
+     * Generates CSV + PDF temporarily, encrypts BOTH into an AES-256 password-protected ZIP
+     * using [adminPinChars], and immediately deletes the temporary plaintext CSV & PDF files
+     * so unencrypted reports never remain on disk.
+     */
+    suspend fun generateEncryptedReport(
         yearMonth: YearMonth,
         records: List<AttendanceRecord>,
         employeeName: String,
         workplaceAddress: String = "",
-        zoneId: ZoneId = com.puantajtakip.app.time.TrustedGpsTimestamp.TURKEY_ZONE_ID
-    ): GeneratedReportFiles = withContext(Dispatchers.IO) {
+        adminPinChars: CharArray,
+        zoneId: ZoneId = TrustedGpsTimestamp.TURKEY_ZONE_ID
+    ): GeneratedEncryptedReport = withContext(Dispatchers.IO) {
         val summary = MonthlyReportSummary.fromRecords(
             yearMonth = yearMonth,
             employeeName = employeeName,
@@ -37,57 +42,69 @@ class ReportEmailExporter(private val context: Context) {
             workplaceAddress = workplaceAddress
         )
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+        // Clean up any leftover plaintext files from earlier versions
+        reportsDir.listFiles()?.forEach { existing ->
+            if (existing.extension.equals("csv", ignoreCase = true) ||
+                existing.extension.equals("pdf", ignoreCase = true)
+            ) {
+                existing.delete()
+            }
+        }
 
-        val csvFile = File(reportsDir, "${summary.fileBaseName}.csv")
-        val pdfFile = File(reportsDir, "${summary.fileBaseName}.pdf")
+        val tempCsvFile = File(reportsDir, "${summary.fileBaseName}.csv")
+        val tempPdfFile = File(reportsDir, "${summary.fileBaseName}.pdf")
+        val encryptedZipFile = File(reportsDir, "${summary.fileBaseName}_Sifreli.zip")
 
-        CsvReportGenerator.writeToFile(csvFile, summary, zoneId)
-        PdfReportGenerator.writeToFile(pdfFile, summary, zoneId)
+        try {
+            CsvReportGenerator.writeToFile(tempCsvFile, summary, zoneId)
+            PdfReportGenerator.writeToFile(tempPdfFile, summary, zoneId)
+
+            EncryptedReportArchiver.createEncryptedZip(
+                targetZipFile = encryptedZipFile,
+                filesToArchive = listOf(tempCsvFile, tempPdfFile),
+                password = adminPinChars
+            )
+        } finally {
+            // Immediately wipe plaintext report files and PIN characters from memory
+            tempCsvFile.delete()
+            tempPdfFile.delete()
+            adminPinChars.fill('\u0000')
+        }
 
         val authority = "${context.packageName}.fileprovider"
-        val csvUri = FileProvider.getUriForFile(context, authority, csvFile)
-        val pdfUri = FileProvider.getUriForFile(context, authority, pdfFile)
+        val zipUri = FileProvider.getUriForFile(context, authority, encryptedZipFile)
 
-        GeneratedReportFiles(
-            csvFile = csvFile,
-            pdfFile = pdfFile,
-            csvUri = csvUri,
-            pdfUri = pdfUri,
+        GeneratedEncryptedReport(
+            zipFile = encryptedZipFile,
+            zipUri = zipUri,
             summary = summary
         )
     }
 
     /**
-     * Builds an ACTION_SEND_MULTIPLE Intent pre-filled with recipient email, subject,
-     * Turkish summary body, and both CSV & PDF attachments so Gmail/Outlook opens ready to send.
+     * Builds an ACTION_SEND Intent pre-filled with recipient email, subject,
+     * confidentiality-preserving body, and the AES-256 encrypted ZIP attachment.
      */
-    fun buildEmailShareIntent(
-        generated: GeneratedReportFiles,
-        settings: WorkplaceSettings,
-        zoneId: ZoneId = com.puantajtakip.app.time.TrustedGpsTimestamp.TURKEY_ZONE_ID
+    fun buildEncryptedEmailShareIntent(
+        generated: GeneratedEncryptedReport,
+        settings: WorkplaceSettings
     ): Intent {
         val subject = ReportTextBuilder.buildSubject(generated.summary)
-        val body = ReportTextBuilder.buildEmailBody(generated.summary, zoneId)
-        val uris = arrayListOf(generated.csvUri, generated.pdfUri)
+        val body = ReportTextBuilder.buildEncryptedEmailBody(generated.summary)
 
-        val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/csv", "application/pdf"))
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
             if (settings.recipientEmail.isNotBlank()) {
                 putExtra(Intent.EXTRA_EMAIL, arrayOf(settings.recipientEmail.trim()))
             }
             putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, body)
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_STREAM, generated.zipUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-            // Attach ClipData so URI read permissions propagate cleanly to all email apps
-            val clipData = ClipData.newUri(context.contentResolver, "Puantaj CSV", generated.csvUri)
-            clipData.addItem(ClipData.Item(generated.pdfUri))
-            this.clipData = clipData
+            clipData = ClipData.newUri(context.contentResolver, "Şifreli Puantaj Raporu (ZIP)", generated.zipUri)
         }
 
-        return Intent.createChooser(sendIntent, "Puantaj Raporunu E-posta ile Gönder").apply {
+        return Intent.createChooser(sendIntent, "Şifreli Puantaj Raporunu E-posta ile Gönder").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }

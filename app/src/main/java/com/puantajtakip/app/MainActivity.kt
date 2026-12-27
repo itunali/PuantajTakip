@@ -107,6 +107,7 @@ private fun PuantajRootScreen(
     val verification by viewModel.verification.collectAsStateWithLifecycle()
     val gpsTimestamp by viewModel.gpsTimestamp.collectAsStateWithLifecycle()
     val geofenceStatus by viewModel.geofenceStatus.collectAsStateWithLifecycle()
+    val autoCheckLogs by viewModel.autoCheckLogs.collectAsStateWithLifecycle()
     val isAdminUnlocked by viewModel.isAdminUnlocked.collectAsStateWithLifecycle()
     val adminLockoutSeconds by viewModel.adminLockoutSeconds.collectAsStateWithLifecycle()
     val isCheckingSensors by viewModel.isCheckingSensors.collectAsStateWithLifecycle()
@@ -226,6 +227,8 @@ private fun PuantajRootScreen(
                     gpsTimestamp = gpsTimestamp,
                     readLiveGpsTime = viewModel::readLiveGpsTime,
                     geofenceStatus = geofenceStatus,
+                    autoCheckLogs = autoCheckLogs,
+                    isBatteryOptimizationIgnored = viewModel.isBatteryOptimizationIgnored(),
                     isCheckingSensors = isCheckingSensors,
                     isBusyAction = isBusyAction,
                     activeShift = activeShift,
@@ -240,6 +243,15 @@ private fun PuantajRootScreen(
                         )
                     },
                     onRequestBackgroundLocationPermission = requestBackgroundLocation,
+                    onOpenBatterySettings = {
+                        val ctx = viewModel.getApplication<android.app.Application>()
+                        val intent = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { ctx.startActivity(intent) }.onFailure {
+                            viewModel.postMessage("Ayarlar → Uygulamalar → Puantaj Takip → Pil → Kısıtlanmamış seçeneğini açın.")
+                        }
+                    },
                     onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
                     onCheckIn = viewModel::performCheckIn,
                     onCheckOut = viewModel::performCheckOut

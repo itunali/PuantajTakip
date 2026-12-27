@@ -13,15 +13,16 @@ import com.google.android.gms.location.GeofencingClient
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import com.puantajtakip.app.data.settings.WorkplaceSettings
+import com.puantajtakip.app.worker.AutoAttendanceWorkScheduler
 import kotlinx.coroutines.tasks.await
 
 enum class GeofenceSyncResult(val statusLabelTr: String) {
-    ACTIVE("Otomatik konum takibi aktif"),
+    ACTIVE("Otomatik konum takibi aktif (Geofence + 15 dk)"),
     DISABLED("Otomatik takip kapalı"),
     MISSING_GPS_COORDS("Otomatik takip için işyeri GPS konumu gerekli"),
     MISSING_FINE_LOCATION("Konum izni gerekli"),
     MISSING_BACKGROUND_LOCATION("Arka plan konum izni ('Her zaman izin ver') gerekli"),
-    FAILED("Geofence kaydedilemedi (GPS/Play Servisleri kontrol edin)")
+    FAILED("Geofence kaydedilemedi — 15 dk periyodik takip aktif")
 }
 
 class WorkplaceGeofenceManager(private val context: Context) {
@@ -61,6 +62,9 @@ class WorkplaceGeofenceManager(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     suspend fun syncGeofence(settings: WorkplaceSettings): GeofenceSyncResult {
+        // Always sync the 15-minute periodic backup worker alongside Geofence
+        AutoAttendanceWorkScheduler.syncPeriodicMonitor(context, settings)
+
         if (!settings.autoTrackingEnabled) {
             removeGeofence()
             return GeofenceSyncResult.DISABLED
@@ -81,13 +85,15 @@ class WorkplaceGeofenceManager(private val context: Context) {
             return GeofenceSyncResult.MISSING_BACKGROUND_LOCATION
         }
 
-        // Remove previous geofence first to apply updated coordinates/radius cleanly
         removeGeofence()
 
-        val radius = settings.effectiveRadiusMeters
+        // Google Play Services GeofencingClient reliably wakes apps at >= 150m radius.
+        // Upon wakeup, AutoAttendanceWorker polls fresh high-accuracy GPS and strictly enforces
+        // settings.effectiveRadiusMeters (<= 50m).
+        val wakeupRadius = maxOf(settings.effectiveRadiusMeters, OUTER_WAKEUP_RADIUS_METERS)
         val geofence = Geofence.Builder()
             .setRequestId(WORKPLACE_GEOFENCE_ID)
-            .setCircularRegion(lat, lon, radius)
+            .setCircularRegion(lat, lon, wakeupRadius)
             .setExpirationDuration(Geofence.NEVER_EXPIRE)
             .setNotificationResponsiveness(15_000)
             .setTransitionTypes(
@@ -117,6 +123,8 @@ class WorkplaceGeofenceManager(private val context: Context) {
     companion object {
         const val WORKPLACE_GEOFENCE_ID = "puantaj_workplace_geofence"
         const val ACTION_GEOFENCE_EVENT = "com.puantajtakip.app.ACTION_GEOFENCE_EVENT"
+        /** Outer Play Services wakeup radius; inner <= 50m is strictly enforced by AutoAttendanceProcessor */
+        const val OUTER_WAKEUP_RADIUS_METERS = 150f
         private const val GEOFENCE_REQUEST_CODE = 4201
     }
 }

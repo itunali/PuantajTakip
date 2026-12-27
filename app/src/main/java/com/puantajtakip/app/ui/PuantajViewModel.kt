@@ -45,7 +45,18 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
     private val sensorMonitor = app.locationWifiMonitor
     private val gpsClock = app.trustedGpsClock
     private val geofenceManager = app.geofenceManager
+    private val autoAttendanceProcessor = app.autoAttendanceProcessor
+    private val autoAttendanceLogStore = app.autoAttendanceLogStore
     private val reportExporter = app.reportEmailExporter
+
+    val autoCheckLogs: StateFlow<List<String>> = autoAttendanceLogStore.logsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun isBatteryOptimizationIgnored(): Boolean {
+        val pm = app.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+            ?: return true
+        return pm.isIgnoringBatteryOptimizations(app.packageName)
+    }
 
     private val _selectedTab = MutableStateFlow(AppTab.HOME)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
@@ -258,19 +269,21 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshVerification(preferFreshGpsTime: Boolean = false) {
         viewModelScope.launch {
-            evaluateLatestSensors(preferFreshGpsTime)
+            evaluateLatestSensors(preferFreshGpsTime = preferFreshGpsTime, runAutoAttendance = true)
         }
     }
 
     private suspend fun evaluateLatestSensors(
-        preferFreshGpsTime: Boolean
+        preferFreshGpsTime: Boolean,
+        runAutoAttendance: Boolean = false
     ): Pair<VerificationSnapshot, TrustedGpsTimestamp?> {
         _isCheckingSensors.value = true
         return try {
             val currentSettings = settingsRepo.getSettings()
             val reading = sensorMonitor.readSensors(preferFreshGpsTime = preferFreshGpsTime)
-            if (reading.gpsTimestamp != null) {
-                _gpsTimestamp.value = reading.gpsTimestamp
+            val resolvedTime = reading.gpsTimestamp ?: gpsClock.getAnchoredTimeOrNull()
+            if (resolvedTime != null) {
+                _gpsTimestamp.value = resolvedTime
             }
             val snapshot = WorkplaceVerifier.evaluate(
                 settings = currentSettings,
@@ -282,7 +295,20 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
                 isLocationEnabled = reading.isLocationEnabled
             )
             _verification.value = snapshot
-            snapshot to (reading.gpsTimestamp ?: gpsClock.getAnchoredTimeOrNull())
+
+            if (runAutoAttendance && currentSettings.autoTrackingEnabled && currentSettings.isWorkplaceConfiguredForMode) {
+                val outcome = autoAttendanceProcessor.evaluateSnapshot(
+                    sourceLabel = "Uygulama Kontrolü",
+                    settings = currentSettings,
+                    snapshot = snapshot,
+                    trustedTime = resolvedTime
+                )
+                if (outcome.recorded) {
+                    _snackbarMessage.value = outcome.messageTr
+                }
+            }
+
+            snapshot to resolvedTime
         } finally {
             _isCheckingSensors.value = false
         }

@@ -4,6 +4,8 @@ import android.app.Application
 import com.puantajtakip.app.data.AttendanceRepository
 import com.puantajtakip.app.data.local.PuantajDatabase
 import com.puantajtakip.app.data.settings.SettingsRepository
+import com.puantajtakip.app.location.AutoAttendanceLogStore
+import com.puantajtakip.app.location.AutoAttendanceProcessor
 import com.puantajtakip.app.location.LocationWifiMonitor
 import com.puantajtakip.app.location.WorkplaceGeofenceManager
 import com.puantajtakip.app.report.ReportEmailExporter
@@ -26,6 +28,8 @@ class PuantajApp : Application() {
     val trustedGpsClock by lazy { TrustedGpsClock(this) }
     val locationWifiMonitor by lazy { LocationWifiMonitor(this, trustedGpsClock) }
     val geofenceManager by lazy { WorkplaceGeofenceManager(this) }
+    val autoAttendanceProcessor by lazy { AutoAttendanceProcessor(this) }
+    val autoAttendanceLogStore by lazy { AutoAttendanceLogStore(this) }
     val reportEmailExporter by lazy { ReportEmailExporter(this) }
 
     override fun onCreate() {

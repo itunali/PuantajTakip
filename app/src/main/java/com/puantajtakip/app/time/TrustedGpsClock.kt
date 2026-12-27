@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.location.OnNmeaMessageListener
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -36,7 +37,7 @@ private val Context.gpsClockDataStore: DataStore<Preferences> by preferencesData
  * Security guarantee:
  * - Never trusts [System.currentTimeMillis] for attendance timestamps.
  * - Reads UTC date/time directly from GNSS NMEA sentences ($GNRMC/$GPRMC/$GNZDA)
- *   or [LocationManager.GPS_PROVIDER] satellite fixes.
+ *   or [LocationManager.GPS_PROVIDER] satellite fixes (live or same-boot cached GNSS fix).
  * - Anchors the satellite UTC timestamp to kernel monotonic [SystemClock.elapsedRealtime]
  *   and device [Settings.Global.BOOT_COUNT] so indoor Wi-Fi or background triggers still
  *   compute accurate tamper-proof time even if the user edits Android Date & Time settings.
@@ -64,6 +65,9 @@ class TrustedGpsClock(private val context: Context) {
 
     /**
      * Records a GPS satellite timestamp from a verified GPS-provider Location fix.
+     * Accepts any same-boot GPS_PROVIDER fix (up to 7 days old) because both [Location.time]
+     * and [Location.elapsedRealtimeNanos] come from the GNSS HAL + kernel monotonic clock,
+     * completely independent of the Android wall clock.
      */
     suspend fun recordFromGpsLocation(location: Location): TrustedGpsTimestamp? {
         if (location.provider != LocationManager.GPS_PROVIDER) return null
@@ -72,15 +76,23 @@ class TrustedGpsClock(private val context: Context) {
 
         val fixElapsedMs = location.elapsedRealtimeNanos / 1_000_000L
         val nowElapsedMs = SystemClock.elapsedRealtime()
-        // Reject stale GPS fixes older than 2 minutes when creating a live reading
+        if (fixElapsedMs <= 0L || fixElapsedMs > nowElapsedMs + 5_000L) return null
+
         val fixAgeMs = (nowElapsedMs - fixElapsedMs).coerceAtLeast(0L)
-        if (fixAgeMs > 120_000L) return null
+        if (fixAgeMs > GpsTimeAnchor.MAX_ANCHOR_AGE_MILLIS) return null
 
         val adjustedUtcMs = gpsTime + fixAgeMs
+        if (!NmeaTimeParser.isPlausibleGpsEpoch(adjustedUtcMs)) return null
+
         saveAnchor(adjustedUtcMs, nowElapsedMs)
+        val source = if (fixAgeMs <= 120_000L) {
+            GpsTimeSource.LIVE_GPS_PROVIDER
+        } else {
+            GpsTimeSource.MONOTONIC_GPS_ANCHOR
+        }
         return TrustedGpsTimestamp(
             utcEpochMillis = adjustedUtcMs,
-            source = GpsTimeSource.LIVE_GPS_PROVIDER,
+            source = source,
             clockDriftMillis = adjustedUtcMs - System.currentTimeMillis()
         )
     }
@@ -117,14 +129,16 @@ class TrustedGpsClock(private val context: Context) {
     /**
      * Obtains a tamper-proof GPS timestamp:
      * 1. Attempts a live GNSS NMEA / GPS_PROVIDER satellite read (up to [timeoutMillis]).
-     * 2. Falls back to the same-boot monotonic GPS anchor if indoors (e.g. Wi-Fi check-in).
-     * 3. Returns null if no real GPS time is available (NEVER falls back to phone system clock).
+     * 2. Falls back to the system's last known same-boot [LocationManager.GPS_PROVIDER] fix
+     *    adjusted via monotonic elapsedRealtimeNanos (works even right after entering a building!).
+     * 3. Falls back to our persisted same-boot monotonic GPS anchor.
+     * 4. Returns null ONLY if no real GPS time has ever been received in this boot
+     *    (NEVER falls back to phone system clock).
      */
     suspend fun obtainTrustedTime(
         preferFreshFix: Boolean = true,
-        timeoutMillis: Long = 7_500L
+        timeoutMillis: Long = 15_000L
     ): TrustedGpsTimestamp? {
-        // Warm cache from DataStore
         loadAnchor()
 
         if (preferFreshFix && hasFineLocationPermission()) {
@@ -132,16 +146,14 @@ class TrustedGpsClock(private val context: Context) {
             if (live != null) return live
         }
 
-        // Check if last known GPS_PROVIDER fix is recent (<= 2 minutes) and anchor it
-        val recentGpsFix = readRecentGpsProviderFix()
-        if (recentGpsFix != null) return recentGpsFix
+        val lastGpsProviderFix = readLastKnownGpsProviderFix()
+        if (lastGpsProviderFix != null) return lastGpsProviderFix
 
-        // Fallback to monotonic same-boot GPS anchor
         return getAnchoredTimeOrNull()
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun readRecentGpsProviderFix(): TrustedGpsTimestamp? {
+    private suspend fun readLastKnownGpsProviderFix(): TrustedGpsTimestamp? {
         if (!hasFineLocationPermission()) return null
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
         val lastGps = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
@@ -161,8 +173,14 @@ class TrustedGpsClock(private val context: Context) {
                     var completed = false
                     var nmeaListener: OnNmeaMessageListener? = null
                     var locListener: LocationListener? = null
+                    val cancelSignal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        CancellationSignal()
+                    } else {
+                        null
+                    }
 
                     fun cleanup() {
+                        cancelSignal?.let { runCatching { it.cancel() } }
                         nmeaListener?.let { runCatching { lm.removeNmeaListener(it) } }
                         locListener?.let { runCatching { lm.removeUpdates(it) } }
                     }
@@ -198,6 +216,19 @@ class TrustedGpsClock(private val context: Context) {
                         val mainHandler = Handler(Looper.getMainLooper())
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             lm.addNmeaListener(context.mainExecutor, nmeaListener)
+                            // Android 11+ getCurrentLocation wakes GNSS hardware reliably in background
+                            lm.getCurrentLocation(
+                                LocationManager.GPS_PROVIDER,
+                                cancelSignal,
+                                context.mainExecutor
+                            ) { loc ->
+                                if (loc != null &&
+                                    loc.provider == LocationManager.GPS_PROVIDER &&
+                                    NmeaTimeParser.isPlausibleGpsEpoch(loc.time)
+                                ) {
+                                    finish(loc.time, GpsTimeSource.LIVE_GPS_PROVIDER)
+                                }
+                            }
                         } else {
                             @Suppress("DEPRECATION")
                             lm.addNmeaListener(nmeaListener, mainHandler)

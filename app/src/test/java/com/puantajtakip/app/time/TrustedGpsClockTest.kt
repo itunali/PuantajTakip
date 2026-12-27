@@ -51,6 +51,14 @@ class TrustedGpsClockTest {
         assertNotNull(computed)
         assertEquals(gpsStartUtc + twoHoursMs, computed)
 
+        // 30 hours later (overnight next workday) within the same boot remains valid
+        val thirtyHoursMs = 30L * 60L * 60L * 1_000L
+        val nextDayComputed = anchor.computeCurrentUtcMillis(
+            currentElapsedRealtimeMillis = 100_000L + thirtyHoursMs,
+            currentBootCount = 7
+        )
+        assertEquals(gpsStartUtc + thirtyHoursMs, nextDayComputed)
+
         // Reboot invalidates anchor
         assertNull(
             anchor.computeCurrentUtcMillis(

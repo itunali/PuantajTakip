@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,14 +23,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SatelliteAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +81,8 @@ fun HomeScreen(
     gpsTimestamp: TrustedGpsTimestamp?,
     readLiveGpsTime: () -> TrustedGpsTimestamp?,
     geofenceStatus: GeofenceSyncResult,
+    autoCheckLogs: List<String>,
+    isBatteryOptimizationIgnored: Boolean,
     isCheckingSensors: Boolean,
     isBusyAction: Boolean,
     activeShift: AttendanceRecord?,
@@ -82,10 +90,12 @@ fun HomeScreen(
     onRefreshVerification: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestBackgroundLocationPermission: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckIn: () -> Unit,
     onCheckOut: () -> Unit
 ) {
+    var showAutoLogsDialog by remember { mutableStateOf(false) }
     var liveGpsTime by remember { mutableStateOf(gpsTimestamp) }
     LaunchedEffect(gpsTimestamp) {
         liveGpsTime = readLiveGpsTime() ?: gpsTimestamp
@@ -194,7 +204,11 @@ fun HomeScreen(
             AutoTrackingStatusCard(
                 settings = settings,
                 geofenceStatus = geofenceStatus,
+                latestLog = autoCheckLogs.firstOrNull(),
+                isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
                 onRequestBackgroundPermission = onRequestBackgroundLocationPermission,
+                onOpenBatterySettings = onOpenBatterySettings,
+                onShowLogs = { showAutoLogsDialog = true },
                 onOpenSettings = onOpenSettings
             )
         }
@@ -254,13 +268,48 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showAutoLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showAutoLogsDialog = false },
+            icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+            title = { Text("Son Otomatik Kontroller") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (autoCheckLogs.isEmpty()) {
+                        Text(
+                            text = "Henüz otomatik GPS/Geofence kontrol kaydı oluşmadı.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        autoCheckLogs.forEach { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAutoLogsDialog = false }) {
+                    Text("Kapat")
+                }
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AutoTrackingStatusCard(
     settings: WorkplaceSettings,
     geofenceStatus: GeofenceSyncResult,
+    latestLog: String?,
+    isBatteryOptimizationIgnored: Boolean,
     onRequestBackgroundPermission: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onShowLogs: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val isActive = geofenceStatus == GeofenceSyncResult.ACTIVE
@@ -299,6 +348,35 @@ private fun AutoTrackingStatusCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isActive) CheckInGreen.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (!latestLog.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Son kontrol: $latestLog",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isActive) CheckInGreen.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                OutlinedButton(onClick = onShowLogs) {
+                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Kontrol Geçmişi")
+                }
+
+                if (!isBatteryOptimizationIgnored && settings.autoTrackingEnabled) {
+                    OutlinedButton(onClick = onOpenBatterySettings) {
+                        Icon(Icons.Rounded.BatteryAlert, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pil Kısıtlamasını Kapat")
+                    }
                 }
             }
 

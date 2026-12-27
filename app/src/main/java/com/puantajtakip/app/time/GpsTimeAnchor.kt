@@ -33,8 +33,11 @@ data class GpsTimeAnchor(
     }
 
     companion object {
-        /** Anchor remains valid for up to 18 hours within the same device boot */
-        const val MAX_ANCHOR_AGE_MILLIS = 18L * 60L * 60L * 1_000L
+        /**
+         * Anchor remains valid up to 7 days within the same device boot cycle
+         * (refreshed automatically on every new GPS satellite fix, invalidated on reboot).
+         */
+        const val MAX_ANCHOR_AGE_MILLIS = 7L * 24L * 60L * 60L * 1_000L
     }
 }
 

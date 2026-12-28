@@ -165,7 +165,7 @@ object WorkplaceVerifier {
         matchedDetail: String
     ): String {
         if (!configured) {
-            return "Ayarlar ekranından işyeri GPS konumunu veya Wi-Fi ağını tanımlayın."
+            return "Yönetici sekmesinden işyeri GPS konumunu veya Wi-Fi ağını tanımlayın."
         }
         if (!hasLocationPermission) {
             return "GPS ve Wi-Fi doğrulaması için konum izni gerekli."

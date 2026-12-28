@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.puantajtakip.app.data.settings.SettingsRepository
 import com.puantajtakip.app.location.WorkplaceGeofenceManager
+import com.puantajtakip.app.widget.PuantajWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,6 +23,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val settings = SettingsRepository(appContext).getSettings()
                 MonthEndScheduler.scheduleNext(appContext, settings)
                 WorkplaceGeofenceManager(appContext).syncGeofence(settings)
+                PuantajWidgetProvider.updateAllWidgets(appContext)
             } finally {
                 pendingResult.finish()
             }

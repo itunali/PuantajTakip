@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Puantaj Takip</string>
+    <string name="widget_description">Sabah giriş / akşam çıkış için GPS ve Wi-Fi doğrulamalı dönüşümlü puantaj düğmesi.</string>
 </resources>

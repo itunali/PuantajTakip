@@ -3,8 +3,9 @@
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
 
-# Keep WorkManager Workers and BroadcastReceivers instantiated via reflection
+# Keep WorkManager Workers, Widget Provider, and BroadcastReceivers instantiated via reflection
 -keep class com.puantajtakip.app.worker.** { *; }
+-keep class com.puantajtakip.app.widget.** { *; }
 -keep class com.puantajtakip.app.location.GeofenceBroadcastReceiver { *; }
 -keep public class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);

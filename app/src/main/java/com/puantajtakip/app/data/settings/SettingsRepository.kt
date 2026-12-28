@@ -88,7 +88,6 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun saveAdminSettings(settings: WorkplaceSettings) {
         context.settingsDataStore.edit { prefs ->
-            prefs[Keys.EMPLOYEE_NAME] = settings.employeeName.trim()
             prefs[Keys.WORKPLACE_ADDRESS] = settings.workplaceAddress.trim()
             prefs[Keys.RECIPIENT_EMAIL] = settings.recipientEmail.trim()
             prefs[Keys.VERIFICATION_MODE] = settings.verificationMode.name
@@ -101,9 +100,6 @@ class SettingsRepository(private val context: Context) {
             }
             prefs[Keys.ALLOWED_RADIUS_METERS] = settings.effectiveRadiusMeters
             prefs[Keys.ALLOWED_WIFI_SSIDS] = settings.allowedWifiSsids.trim()
-            prefs[Keys.MONTH_END_REMINDER_ENABLED] = settings.monthEndReminderEnabled
-            prefs[Keys.REMINDER_HOUR] = settings.reminderHour.coerceIn(0, 23)
-            prefs[Keys.REMINDER_MINUTE] = settings.reminderMinute.coerceIn(0, 59)
             prefs[Keys.AUTO_TRACKING_ENABLED] = settings.autoTrackingEnabled
             prefs[Keys.MORNING_AUTO_START_HOUR] = settings.morningAutoStartHour.coerceIn(0, 23)
             prefs[Keys.MORNING_AUTO_END_HOUR] = settings.morningAutoEndHour.coerceIn(0, 23)

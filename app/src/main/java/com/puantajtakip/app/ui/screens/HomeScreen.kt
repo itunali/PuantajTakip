@@ -338,10 +338,17 @@ private fun AutoTrackingStatusCard(
                         color = if (isActive) CheckInGreen else MaterialTheme.colorScheme.onSurface
                     )
                     val subtitle = if (isActive) {
-                        "Sabah ${settings.morningAutoStartHour}:00-${settings.morningAutoEndHour}:59 otomatik giriş • " +
-                            "Akşam ${settings.eveningAutoStartHour}:00-${settings.eveningAutoEndHour}:59 otomatik çıkış (sessiz bildirim)"
+                        val inWindow = com.puantajtakip.app.location.AutoAttendanceRuleEngine.formatHourWindow(
+                            settings.morningAutoStartHour,
+                            settings.morningAutoEndHour
+                        )
+                        val outWindow = com.puantajtakip.app.location.AutoAttendanceRuleEngine.formatHourWindow(
+                            settings.eveningAutoStartHour,
+                            settings.eveningAutoEndHour
+                        )
+                        "Giriş $inWindow • Çıkış $outWindow (sessiz bildirim)"
                     } else {
-                        "Konuma gelince sabah otomatik giriş ve uzaklaşınca akşam otomatik çıkış için arka plan konum izni gerekir."
+                        "Konuma gelince otomatik giriş ve uzaklaşınca otomatik çıkış için arka plan konum izni gerekir."
                     }
                     Text(
                         text = subtitle,

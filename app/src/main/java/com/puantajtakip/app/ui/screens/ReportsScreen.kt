@@ -160,9 +160,9 @@ fun ReportsScreen(
                     Spacer(Modifier.height(4.dp))
                     val infoText = when {
                         !settings.isAdminLockConfigured ->
-                            "Şifreli gönderim için önce Ayarlar'dan Yönetici PIN kodu belirlenmelidir. Rapor ekleri yalnızca Yönetici PIN'i ile açılabilir."
+                            "Şifreli gönderim için önce Yönetici sekmesinden PIN kodu belirlenmelidir. Rapor ekleri yalnızca Yönetici PIN'i ile açılabilir."
                         !settings.isReportEncryptionReady ->
-                            "Rapor şifreleme kasasını etkinleştirmek için Ayarlar'da bir kez Yönetici Girişi (PIN) yapın."
+                            "Rapor şifreleme kasasını etkinleştirmek için Yönetici sekmesinde bir kez PIN ile giriş yapın."
                         settings.recipientEmail.isNotBlank() ->
                             "Alıcı: ${settings.recipientEmail} • CSV + PDF dosyaları Yönetici PIN'i ile AES-256 şifreli ZIP olarak eklenir."
                         else ->
@@ -198,8 +198,8 @@ fun ReportsScreen(
                             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (!settings.isAdminLockConfigured) "Ayarlar'da Yönetici PIN'i Belirle"
-                                else "Ayarlar'da Yönetici Girişi Yap"
+                                if (!settings.isAdminLockConfigured) "Yönetici Sekmesinde PIN Belirle"
+                                else "Yönetici Sekmesinde Giriş Yap"
                             )
                         }
                     }

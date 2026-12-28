@@ -57,15 +57,29 @@ object AutoAttendanceNotificationHelper {
     fun showSilentCheckOutNotification(context: Context, record: AttendanceRecord): Boolean {
         val timeStr = record.formattedCheckOutTime()
         val durStr = record.durationMinutes?.let { AttendanceRecord.formatDuration(it) } ?: ""
-        val body = "$timeStr • Süre: $durStr • ${record.timeSource}\nİşyeri konumundan uzaklaşıldı, akşam çıkış kaydı otomatik oluşturuldu."
+        val notificationBody = "$timeStr • Süre: $durStr • ${record.timeSource}\nİşyeri konumundan uzaklaşıldı, akşam çıkış kaydı otomatik oluşturuldu."
         return postSilentNotification(
             context = context,
             notificationId = NOTIFICATION_ID_CHECK_OUT,
             title = "Otomatik Çıkış Kaydedildi ($timeStr)",
             shortText = "$timeStr • Toplam: $durStr (${record.timeSource})",
-            bigText = body
+            bigText = notificationBody
         )
     }
+
+    fun showSilentWidgetNotification(
+        context: Context,
+        title: String,
+        message: String
+    ): Boolean = postSilentNotification(
+        context = context,
+        notificationId = NOTIFICATION_ID_WIDGET,
+        title = title,
+        shortText = message,
+        bigText = message
+    )
+
+    private const val NOTIFICATION_ID_WIDGET = 3103
 
     private fun postSilentNotification(
         context: Context,

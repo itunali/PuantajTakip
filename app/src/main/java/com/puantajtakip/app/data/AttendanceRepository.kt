@@ -26,6 +26,8 @@ class AttendanceRepository(
 
     suspend fun getActiveShift(): AttendanceRecord? = dao.getActiveShift()
 
+    suspend fun getLatestCompletedRecord(): AttendanceRecord? = dao.getLatestCompletedRecord()
+
     fun observeMonthRecords(yearMonth: YearMonth): Flow<List<AttendanceRecord>> =
         dao.observeByMonth("${yearMonth.format(yearMonthFormatter)}-%")
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Settings
@@ -38,9 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.puantajtakip.app.ui.AppTab
 import com.puantajtakip.app.ui.PuantajViewModel
+import com.puantajtakip.app.ui.screens.AdminSettingsScreen
 import com.puantajtakip.app.ui.screens.HomeScreen
 import com.puantajtakip.app.ui.screens.ReportsScreen
-import com.puantajtakip.app.ui.screens.SettingsScreen
+import com.puantajtakip.app.ui.screens.UserSettingsScreen
 import com.puantajtakip.app.ui.theme.PuantajTheme
 import com.puantajtakip.app.worker.MonthEndNotificationHelper
 
@@ -181,7 +183,8 @@ private fun PuantajRootScreen(
                         text = when (selectedTab) {
                             AppTab.HOME -> "Puantaj Takip"
                             AppTab.REPORTS -> "Aylık Raporlar"
-                            AppTab.SETTINGS -> "İşyeri & Yönetici Ayarları"
+                            AppTab.SETTINGS -> "Kullanıcı Ayarları"
+                            AppTab.ADMIN -> "Yönetici Ayarları"
                         },
                         fontWeight = FontWeight.Bold
                     )
@@ -211,6 +214,12 @@ private fun PuantajRootScreen(
                     onClick = { viewModel.selectTab(AppTab.SETTINGS) },
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                     label = { Text(AppTab.SETTINGS.labelTr) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == AppTab.ADMIN,
+                    onClick = { viewModel.selectTab(AppTab.ADMIN) },
+                    icon = { Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null) },
+                    label = { Text(AppTab.ADMIN.labelTr) }
                 )
             }
         }
@@ -252,7 +261,7 @@ private fun PuantajRootScreen(
                             viewModel.postMessage("Ayarlar → Uygulamalar → Puantaj Takip → Pil → Kısıtlanmamış seçeneğini açın.")
                         }
                     },
-                    onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
+                    onOpenSettings = { viewModel.selectTab(AppTab.ADMIN) },
                     onCheckIn = viewModel::performCheckIn,
                     onCheckOut = viewModel::performCheckOut
                 )
@@ -265,32 +274,38 @@ private fun PuantajRootScreen(
                     onPreviousMonth = { viewModel.shiftSelectedMonth(-1) },
                     onNextMonth = { viewModel.shiftSelectedMonth(1) },
                     onExportEmail = { viewModel.exportAndPrepareEmail() },
-                    onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) },
+                    onOpenSettings = { viewModel.selectTab(AppTab.ADMIN) },
                     onDeleteRecord = viewModel::deleteRecord,
                     onUpdateNote = viewModel::updateRecordNote
                 )
 
-                AppTab.SETTINGS -> SettingsScreen(
+                AppTab.SETTINGS -> UserSettingsScreen(
+                    settings = settings,
+                    onSaveUserSettings = viewModel::saveUserSettings,
+                    onRequestNotificationPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    onSendTestNotification = viewModel::sendTestMonthEndNotification,
+                    onOpenAdminTab = { viewModel.selectTab(AppTab.ADMIN) }
+                )
+
+                AppTab.ADMIN -> AdminSettingsScreen(
                     settings = settings,
                     isAdminUnlocked = isAdminUnlocked,
                     adminLockoutSeconds = adminLockoutSeconds,
                     geofenceStatus = geofenceStatus,
                     hasBackgroundLocationPermission = viewModel.hasBackgroundLocationPermission(),
                     isCheckingSensors = isCheckingSensors,
-                    onSaveSettings = viewModel::saveSettings,
+                    onSaveAdminSettings = viewModel::saveAdminSettings,
                     onUnlockAdmin = viewModel::tryUnlockAdmin,
                     onLockAdmin = { viewModel.lockAdminSession() },
                     onSetupAdminPinAndLock = viewModel::setupAdminPinAndLock,
                     onChangeAdminPin = viewModel::changeAdminPin,
                     onCaptureCurrentGps = viewModel::captureCurrentGpsForSettings,
                     onCaptureCurrentWifi = viewModel::captureCurrentWifiForSettings,
-                    onRequestBackgroundLocationPermission = requestBackgroundLocation,
-                    onRequestNotificationPermission = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    },
-                    onSendTestNotification = viewModel::sendTestMonthEndNotification
+                    onRequestBackgroundLocationPermission = requestBackgroundLocation
                 )
             }
         }

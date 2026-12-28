@@ -10,6 +10,7 @@ import com.puantajtakip.app.location.LocationWifiMonitor
 import com.puantajtakip.app.location.WorkplaceGeofenceManager
 import com.puantajtakip.app.report.ReportEmailExporter
 import com.puantajtakip.app.time.TrustedGpsClock
+import com.puantajtakip.app.widget.PuantajWidgetProvider
 import com.puantajtakip.app.worker.AutoAttendanceNotificationHelper
 import com.puantajtakip.app.worker.MonthEndNotificationHelper
 import com.puantajtakip.app.worker.MonthEndScheduler
@@ -40,6 +41,7 @@ class PuantajApp : Application() {
             val settings = settingsRepository.getSettings()
             MonthEndScheduler.scheduleNext(this@PuantajApp, settings)
             geofenceManager.syncGeofence(settings)
+            PuantajWidgetProvider.updateAllWidgets(this@PuantajApp)
         }
     }
 }

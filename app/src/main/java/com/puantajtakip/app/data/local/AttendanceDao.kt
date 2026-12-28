@@ -29,6 +29,9 @@ interface AttendanceDao {
     @Query("SELECT * FROM attendance_records WHERE checkOutEpochMillis IS NULL ORDER BY checkInEpochMillis DESC LIMIT 1")
     suspend fun getActiveShift(): AttendanceRecord?
 
+    @Query("SELECT * FROM attendance_records WHERE checkOutEpochMillis IS NOT NULL ORDER BY checkOutEpochMillis DESC LIMIT 1")
+    suspend fun getLatestCompletedRecord(): AttendanceRecord?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: AttendanceRecord): Long
 

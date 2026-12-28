@@ -110,6 +110,10 @@ class AutoAttendanceProcessor(private val context: Context) {
         val todayInTurkey = trustedTime.zonedInTurkey().toLocalDate()
         val activeShift = attendanceRepo.getActiveShift()
         val hasAnyRecordToday = attendanceRepo.hasAnyRecordForDate(todayInTurkey)
+        val lastCompleted = attendanceRepo.getLatestCompletedRecord()
+        val recentlyCheckedOut = lastCompleted?.checkOutEpochMillis?.let {
+            (trustedTime.utcEpochMillis - it) < AutoAttendanceRuleEngine.MIN_GAP_BETWEEN_SHIFTS_MILLIS
+        } ?: false
 
         val dist = snapshot.distanceMeters
         val maxRadius = settings.effectiveRadiusMeters
@@ -128,7 +132,7 @@ class AutoAttendanceProcessor(private val context: Context) {
             // If woken by outer 150m Geofence ENTER while walking toward the 50m inner zone, request a follow-up check
             val approachingSite = hintEvent == GeofenceEventType.ENTER &&
                 activeShift == null &&
-                !hasAnyRecordToday &&
+                !recentlyCheckedOut &&
                 dist != null &&
                 dist <= WorkplaceGeofenceManager.OUTER_WAKEUP_RADIUS_METERS * 1.5
 
@@ -152,7 +156,8 @@ class AutoAttendanceProcessor(private val context: Context) {
             settings = settings,
             gpsTimestamp = trustedTime,
             activeShift = activeShift,
-            hasAnyRecordToday = hasAnyRecordToday
+            hasAnyRecordToday = hasAnyRecordToday,
+            lastCompletedCheckOutEpochMillis = lastCompleted?.checkOutEpochMillis
         )
 
         return when (decision) {
@@ -170,6 +175,10 @@ class AutoAttendanceProcessor(private val context: Context) {
                 AutoAttendanceNotificationHelper.showSilentCheckInNotification(context, record)
                 val msg = "Otomatik giriş kaydedildi (${record.formattedCheckInTime()} • $detail)"
                 logStore.append(sourceLabel, msg, trustedTime.utcEpochMillis)
+                com.puantajtakip.app.widget.PuantajWidgetProvider.updateAllWidgets(
+                    context,
+                    statusOverride = "Oto. giriş: ${record.formattedCheckInTime()}"
+                )
                 AutoCheckOutcome(recorded = true, record = record, messageTr = msg)
             }
 
@@ -185,6 +194,10 @@ class AutoAttendanceProcessor(private val context: Context) {
                 AutoAttendanceNotificationHelper.showSilentCheckOutNotification(context, record)
                 val msg = "Otomatik çıkış kaydedildi (${record.formattedCheckOutTime()} • $detail)"
                 logStore.append(sourceLabel, msg, trustedTime.utcEpochMillis)
+                com.puantajtakip.app.widget.PuantajWidgetProvider.updateAllWidgets(
+                    context,
+                    statusOverride = "Oto. çıkış: ${record.formattedCheckOutTime()}"
+                )
                 AutoCheckOutcome(recorded = true, record = record, messageTr = msg)
             }
 

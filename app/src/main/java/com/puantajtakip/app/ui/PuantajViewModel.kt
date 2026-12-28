@@ -33,7 +33,8 @@ import java.time.YearMonth
 enum class AppTab(val labelTr: String) {
     HOME("Puantaj"),
     REPORTS("Raporlar"),
-    SETTINGS("Ayarlar")
+    SETTINGS("Ayarlar"),
+    ADMIN("Yönetici")
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -138,8 +139,8 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
         geofenceManager.hasBackgroundLocationPermission()
 
     fun selectTab(tab: AppTab) {
-        if (_selectedTab.value == AppTab.SETTINGS && tab != AppTab.SETTINGS && _isAdminUnlocked.value) {
-            // Auto-lock admin session when leaving Settings so it cannot stay unlocked
+        if (_selectedTab.value == AppTab.ADMIN && tab != AppTab.ADMIN && _isAdminUnlocked.value) {
+            // Auto-lock admin session when leaving the Admin tab so it cannot stay unlocked
             _isAdminUnlocked.value = false
         }
         _selectedTab.value = tab
@@ -338,6 +339,10 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
                     detail = snapshot.matchedDetail,
                     isAutomatic = false
                 )
+                com.puantajtakip.app.widget.PuantajWidgetProvider.updateAllWidgets(
+                    app,
+                    statusOverride = "Giriş: ${record.formattedCheckInTime()} (${record.checkInMethod})"
+                )
                 _snackbarMessage.value =
                     "Sabah giriş kaydedildi (${record.formattedCheckInTime()} • ${trustedTime.source.labelTr})"
             } catch (e: Exception) {
@@ -370,6 +375,10 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
                     isAutomatic = false
                 )
                 val durText = record.durationMinutes?.let { AttendanceRecord.formatDuration(it) } ?: ""
+                com.puantajtakip.app.widget.PuantajWidgetProvider.updateAllWidgets(
+                    app,
+                    statusOverride = "Çıkış: ${record.formattedCheckOutTime()} • $durText"
+                )
                 _snackbarMessage.value =
                     "Akşam çıkış kaydedildi (${record.formattedCheckOutTime()} • Süre: $durText • ${trustedTime.source.labelTr})"
             } catch (e: Exception) {
@@ -380,31 +389,39 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun saveSettings(updated: WorkplaceSettings) {
+    fun saveUserSettings(
+        employeeName: String,
+        monthEndReminderEnabled: Boolean,
+        reminderHour: Int,
+        reminderMinute: Int
+    ) {
+        viewModelScope.launch {
+            settingsRepo.saveEmployeeSettings(
+                employeeName = employeeName,
+                monthEndReminderEnabled = monthEndReminderEnabled,
+                reminderHour = reminderHour,
+                reminderMinute = reminderMinute
+            )
+            val saved = settingsRepo.getSettings()
+            MonthEndScheduler.scheduleNext(app, saved)
+            _snackbarMessage.value = "Kullanıcı ayarları kaydedildi."
+        }
+    }
+
+    fun saveAdminSettings(updated: WorkplaceSettings) {
         viewModelScope.launch {
             val current = settingsRepo.getSettings()
-            val canModifyAdminFields = !current.isAdminLockConfigured || _isAdminUnlocked.value
-
-            if (canModifyAdminFields) {
-                settingsRepo.saveAdminSettings(updated)
-                val saved = settingsRepo.getSettings()
-                MonthEndScheduler.scheduleNext(app, saved)
-                val geoResult = geofenceManager.syncGeofence(saved)
-                _geofenceStatus.value = geoResult
-                evaluateLatestSensors(preferFreshGpsTime = false)
-                _snackbarMessage.value = "Yönetici ayarları kaydedildi • ${geoResult.statusLabelTr}"
-            } else {
-                // Employee mode: strictly update non-privileged fields only
-                settingsRepo.saveEmployeeSettings(
-                    employeeName = updated.employeeName,
-                    monthEndReminderEnabled = updated.monthEndReminderEnabled,
-                    reminderHour = updated.reminderHour,
-                    reminderMinute = updated.reminderMinute
-                )
-                val saved = settingsRepo.getSettings()
-                MonthEndScheduler.scheduleNext(app, saved)
-                _snackbarMessage.value = "Kişisel ayarlar kaydedildi (işyeri ayarları yönetici kilitlidir)."
+            if (current.isAdminLockConfigured && !_isAdminUnlocked.value) {
+                _snackbarMessage.value = "İşyeri ayarlarını yalnızca yönetici değiştirebilir."
+                return@launch
             }
+            settingsRepo.saveAdminSettings(updated)
+            val saved = settingsRepo.getSettings()
+            val geoResult = geofenceManager.syncGeofence(saved)
+            _geofenceStatus.value = geoResult
+            evaluateLatestSensors(preferFreshGpsTime = false)
+            com.puantajtakip.app.widget.PuantajWidgetProvider.updateAllWidgets(app)
+            _snackbarMessage.value = "Yönetici ayarları kaydedildi • ${geoResult.statusLabelTr}"
         }
     }
 
@@ -466,14 +483,14 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
                 val currentSettings = settingsRepo.getSettings()
                 if (!currentSettings.isAdminLockConfigured) {
                     _snackbarMessage.value =
-                        "Raporlar yalnızca Yönetici PIN'i ile şifrelenerek gönderilebilir. Önce Ayarlar'dan Yönetici PIN'i belirleyin."
+                        "Raporlar yalnızca Yönetici PIN'i ile şifrelenerek gönderilebilir. Önce Yönetici sekmesinden PIN belirleyin."
                     return@launch
                 }
 
                 pinChars = settingsRepo.unsealAdminPinForReportEncryption()
                 if (pinChars == null || pinChars.isEmpty()) {
                     _snackbarMessage.value =
-                        "Rapor şifreleme anahtarını etkinleştirmek için Ayarlar ekranında bir kez Yönetici Girişi (PIN) yapın."
+                        "Rapor şifreleme anahtarını etkinleştirmek için Yönetici sekmesinde bir kez PIN ile giriş yapın."
                     return@launch
                 }
 
@@ -534,6 +551,7 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             attendanceRepo.deleteRecord(id)
+            com.puantajtakip.app.widget.PuantajWidgetProvider.updateAllWidgets(app)
             _snackbarMessage.value = "Kayıt silindi."
         }
     }

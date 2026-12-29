@@ -34,14 +34,14 @@ class AdminPinHasherTest {
     }
 
     @Test
-    fun workplaceSettings_strictlyClampsRadiusToMax50Meters() {
+    fun workplaceSettings_strictlyClampsRadiusToMax100Meters() {
         val overLimit = WorkplaceSettings(allowedRadiusMeters = 500f)
-        assertEquals(50f, overLimit.effectiveRadiusMeters, 0.01f)
+        assertEquals(100f, overLimit.effectiveRadiusMeters, 0.01f)
 
         val underLimit = WorkplaceSettings(allowedRadiusMeters = 5f)
         assertEquals(15f, underLimit.effectiveRadiusMeters, 0.01f)
 
-        val inRange = WorkplaceSettings(allowedRadiusMeters = 35f)
-        assertEquals(35f, inRange.effectiveRadiusMeters, 0.01f)
+        val inRange = WorkplaceSettings(allowedRadiusMeters = 75f)
+        assertEquals(75f, inRange.effectiveRadiusMeters, 0.01f)
     }
 }

@@ -22,7 +22,12 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 val appContext = context.applicationContext
                 val settings = SettingsRepository(appContext).getSettings()
                 MonthEndScheduler.scheduleNext(appContext, settings)
-                WorkplaceGeofenceManager(appContext).syncGeofence(settings)
+                WorkplaceGeofenceManager(appContext).syncGeofence(settings, force = true)
+                com.puantajtakip.app.location.AutoTrackingService.sync(
+                    context = appContext,
+                    settings = settings,
+                    fromForeground = false
+                )
                 PuantajWidgetProvider.updateAllWidgets(appContext)
             } finally {
                 pendingResult.finish()

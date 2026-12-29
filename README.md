@@ -7,7 +7,7 @@ GPS konumuna veya işyeri Wi-Fi ağına (SSID) göre mesai giriş-çıkış taki
 ## Özellikler
 
 - **Sabah Otomatik Giriş & Akşam Otomatik Çıkış (Geofence)**:
-  - İşyeri GPS koordinatı ve yarıçapı (maks. **50 m**) tanımlandığında Android `GeofencingClient` ile arka planda giriş (`ENTER`) ve çıkış (`EXIT`) olaylarını takip eder.
+  - İşyeri GPS koordinatı ve yarıçapı (maks. **100 m**) tanımlandığında Android `GeofencingClient` ve arka plan servisi ile giriş (`ENTER`) ve çıkış (`EXIT`) olaylarını takip eder.
   - **24 saat / gece vardiyası** destekli, kutucuksuz saat aralığı seçici (`00:00–23:59`, 24 saatlik görsel zaman şeridi, `−`/`+` adımlama düğmeleri, 4×6 saat seçici pencere ve `Gündüz`/`Erken`/`Akşam`/`Gece` hızlı vardiya şablonları; öğle molası ve 10 dk altı GPS sıçrama korumalı).
   - Otomatik kayıt oluşturulduğunda **sessiz bildirim** (`IMPORTANCE_LOW`, ses/titreşim kapalı) gönderir.
 - **Ana Ekran Dönüşümlü Widget**:
@@ -18,7 +18,7 @@ GPS konumuna veya işyeri Wi-Fi ağına (SSID) göre mesai giriş-çıkış taki
   - Kapalı alanlar için uydu saati, kernel monoton sayacı (`SystemClock.elapsedRealtime`) ve `BOOT_COUNT` ile sabitlenir; telefonun tarih/saat ayarı değiştirilse bile kayıtlar manipüle edilemez.
 - **Ayrılmış Sekme Yapısı & Yönetici Kilidi (Hile Önleme)**:
   - 4 sekmeli düzen: **Puantaj**, **Raporlar**, **Ayarlar** (çalışan ayarları) ve **Yönetici** (PIN korumalı ayarlar) birbirinden tamamen ayrıdır.
-  - İşyeri adresi, GPS koordinatları, yarıçap (15–50 m), Wi-Fi SSID listesi, doğrulama kuralı, rapor alıcı e-postası ve kayıt silme yetkisi tuzlanmış **SHA-256 PIN** kilidi ile korunur (5 hatalı denemede 30 sn bekleme + sekmeden veya uygulamadan ayrılınca otomatik kilit).
+  - İşyeri adresi, GPS koordinatları, yarıçap (15–100 m), Wi-Fi SSID listesi, doğrulama kuralı, rapor alıcı e-postası ve kayıt silme yetkisi tuzlanmış **SHA-256 PIN** kilidi ile korunur (5 hatalı denemede 30 sn bekleme + sekmeden veya uygulamadan ayrılınca otomatik kilit).
 - **Şifreli Ay Sonu Raporlama (AES-256 ZIP: CSV + PDF) ve Bildirim**:
   - Türkçe Excel uyumlu (UTF-8 BOM, `;` ayırıcılı) `.csv` ve çok sayfalı A4 `.pdf` raporlarında `Kayıt Türü` (`Otomatik`/`Manuel`) ve `Saat Kaynağı` (`GPS Uydu Saati`) bilgileri yer alır.
   - Aylık rapor ekleri yönetici PIN'i ile **AES-256 şifreli `.zip`** olarak paketlenir; e-posta alıcısı yalnızca doğru şifreyi girerek dosyaları açabilir.

@@ -82,6 +82,7 @@ fun HomeScreen(
     readLiveGpsTime: () -> TrustedGpsTimestamp?,
     geofenceStatus: GeofenceSyncResult,
     autoCheckLogs: List<String>,
+    isPocketServiceRunning: Boolean,
     isBatteryOptimizationIgnored: Boolean,
     isCheckingSensors: Boolean,
     isBusyAction: Boolean,
@@ -205,6 +206,7 @@ fun HomeScreen(
                 settings = settings,
                 geofenceStatus = geofenceStatus,
                 latestLog = autoCheckLogs.firstOrNull(),
+                isPocketServiceRunning = isPocketServiceRunning,
                 isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
                 onRequestBackgroundPermission = onRequestBackgroundLocationPermission,
                 onOpenBatterySettings = onOpenBatterySettings,
@@ -306,13 +308,15 @@ private fun AutoTrackingStatusCard(
     settings: WorkplaceSettings,
     geofenceStatus: GeofenceSyncResult,
     latestLog: String?,
+    isPocketServiceRunning: Boolean,
     isBatteryOptimizationIgnored: Boolean,
     onRequestBackgroundPermission: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onShowLogs: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val isActive = geofenceStatus == GeofenceSyncResult.ACTIVE
+    val isActive = geofenceStatus == GeofenceSyncResult.ACTIVE ||
+        (settings.autoTrackingEnabled && isPocketServiceRunning)
     val bg = if (isActive) CheckInGreenContainer else MaterialTheme.colorScheme.surface
     val fg = if (isActive) CheckInGreen else WarningAmber
 
@@ -332,7 +336,11 @@ private fun AutoTrackingStatusCard(
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = geofenceStatus.statusLabelTr,
+                        text = if (isPocketServiceRunning && settings.autoTrackingEnabled) {
+                            "Otomatik takip aktif (Cepte / ekran kapalı)"
+                        } else {
+                            geofenceStatus.statusLabelTr
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (isActive) CheckInGreen else MaterialTheme.colorScheme.onSurface
@@ -346,7 +354,8 @@ private fun AutoTrackingStatusCard(
                             settings.eveningAutoStartHour,
                             settings.eveningAutoEndHour
                         )
-                        "Giriş $inWindow • Çıkış $outWindow (sessiz bildirim)"
+                        val modeLabel = if (isPocketServiceRunning) "Canlı servis + Alarm" else "Geofence + Alarm"
+                        "Giriş $inWindow • Çıkış $outWindow • $modeLabel (sessiz)"
                     } else {
                         "Konuma gelince otomatik giriş ve uzaklaşınca otomatik çıkış için arka plan konum izni gerekir."
                     }

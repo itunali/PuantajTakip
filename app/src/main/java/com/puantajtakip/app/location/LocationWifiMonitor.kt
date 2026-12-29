@@ -33,7 +33,8 @@ data class SensorReading(
     val wifiSsid: String?,
     val hasLocationPermission: Boolean,
     val isLocationEnabled: Boolean,
-    val gpsTimestamp: TrustedGpsTimestamp?
+    val gpsTimestamp: TrustedGpsTimestamp?,
+    val locationAgeMillis: Long? = null
 )
 
 class LocationWifiMonitor(
@@ -66,22 +67,31 @@ class LocationWifiMonitor(
         }
     }
 
-    suspend fun readSensors(preferFreshGpsTime: Boolean = false): SensorReading = withContext(Dispatchers.IO) {
+    suspend fun readSensors(
+        preferFreshGpsTime: Boolean = false,
+        freshLocationTimeoutMillis: Long = 6_000L,
+        maxLastLocationAgeMillis: Long = AutoTrackingPolicy.MAX_FRESH_LAST_LOCATION_AGE_MILLIS,
+        directLocation: Location? = null
+    ): SensorReading = withContext(Dispatchers.IO) {
         val hasPerm = hasLocationPermission()
         val locEnabled = isLocationEnabled()
 
         val ssid = readCurrentWifiSsid()
-        val location = if (hasPerm && locEnabled) {
-            fetchBestLocation()
-        } else {
-            null
+        val location = when {
+            directLocation != null -> directLocation
+            hasPerm && locEnabled -> fetchBestLocation(
+                freshTimeoutMillis = freshLocationTimeoutMillis,
+                maxLastLocationAgeMillis = maxLastLocationAgeMillis
+            )
+            else -> null
         }
+        val locationAgeMs = location?.let { computeLocationAgeMillis(it) }
 
         // Seed trusted GPS clock if we received an authentic GPS_PROVIDER fix
         val fromFix = location?.let { trustedGpsClock.recordFromGpsLocation(it) }
         val gpsTime = fromFix ?: trustedGpsClock.obtainTrustedTime(
             preferFreshFix = preferFreshGpsTime || (hasPerm && locEnabled && trustedGpsClock.getInMemoryAnchoredTimeOrNull() == null),
-            timeoutMillis = if (preferFreshGpsTime) 8_000L else 4_000L
+            timeoutMillis = if (preferFreshGpsTime) 10_000L else 4_000L
         )
 
         SensorReading(
@@ -91,16 +101,13 @@ class LocationWifiMonitor(
             wifiSsid = ssid,
             hasLocationPermission = hasPerm,
             isLocationEnabled = locEnabled,
-            gpsTimestamp = gpsTime
+            gpsTimestamp = gpsTime,
+            locationAgeMillis = locationAgeMs
         )
     }
 
     suspend fun readCurrentWifiSsid(): String? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasLocationPermission()) {
-            val callbackSsid = readWifiSsidViaNetworkCallback()
-            if (callbackSsid != null) return callbackSsid
-        }
-
+        // 1. Synchronous activeNetwork check first (instant, no 1.5s wait when SSID is already visible)
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val caps = cm.getNetworkCapabilities(cm.activeNetwork)
@@ -111,6 +118,13 @@ class LocationWifiMonitor(
             }
         }
 
+        // 2. Android 12+ NetworkCallback with FLAG_INCLUDE_LOCATION_INFO
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasLocationPermission()) {
+            val callbackSsid = readWifiSsidViaNetworkCallback()
+            if (callbackSsid != null) return callbackSsid
+        }
+
+        // 3. Legacy WifiManager fallback
         return try {
             val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             @Suppress("DEPRECATION")
@@ -160,26 +174,42 @@ class LocationWifiMonitor(
         }
     }
 
+    private fun computeLocationAgeMillis(location: Location): Long? {
+        val fixElapsedMs = location.elapsedRealtimeNanos / 1_000_000L
+        if (fixElapsedMs <= 0L) return null
+        val nowElapsedMs = android.os.SystemClock.elapsedRealtime()
+        return (nowElapsedMs - fixElapsedMs).coerceAtLeast(0L)
+    }
+
     @SuppressLint("MissingPermission")
-    private suspend fun fetchBestLocation(): Location? {
+    private suspend fun fetchBestLocation(
+        freshTimeoutMillis: Long,
+        maxLastLocationAgeMillis: Long
+    ): Location? {
         // 1. Prefer Google Play Services FusedLocationProviderClient fresh high-accuracy reading
-        val fusedFresh = runCatching {
-            withTimeoutOrNull(6_000L) {
-                val cts = CancellationTokenSource()
+        val cts = CancellationTokenSource()
+        val fusedFresh = try {
+            withTimeoutOrNull(freshTimeoutMillis) {
                 fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token).await()
             }
-        }.getOrNull()
+        } catch (_: Exception) {
+            null
+        } finally {
+            cts.cancel()
+        }
         if (fusedFresh != null) return fusedFresh
 
-        // 2. Fallback to fused lastLocation
+        // 2. Fallback to fused lastLocation ONLY if fresh enough (never override a fresh Geofence trigger with stale cache)
         val fusedLast = runCatching {
             withTimeoutOrNull(2_000L) {
                 fusedClient.lastLocation.await()
             }
         }.getOrNull()
-        if (fusedLast != null) return fusedLast
+        if (fusedLast != null && AutoTrackingPolicy.isLocationFreshEnough(computeLocationAgeMillis(fusedLast), maxLastLocationAgeMillis)) {
+            return fusedLast
+        }
 
-        // 3. Fallback to Android platform LocationManager
+        // 3. Fallback to Android platform LocationManager (also filtered by freshness)
         return runCatching {
             val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
             val providers = listOf(
@@ -190,7 +220,8 @@ class LocationWifiMonitor(
             providers
                 .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
                 .mapNotNull { provider -> runCatching { lm.getLastKnownLocation(provider) }.getOrNull() }
-                .maxByOrNull { it.time }
+                .filter { loc -> AutoTrackingPolicy.isLocationFreshEnough(computeLocationAgeMillis(loc), maxLastLocationAgeMillis) }
+                .maxByOrNull { it.elapsedRealtimeNanos }
         }.getOrNull()
     }
 }

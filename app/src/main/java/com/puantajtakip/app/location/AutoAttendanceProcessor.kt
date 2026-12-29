@@ -37,47 +37,69 @@ class AutoAttendanceProcessor(private val context: Context) {
 
     /**
      * Reads fresh high-accuracy GPS + Wi-Fi sensors and evaluates automatic check-in/out.
+     * Holds a short partial wake lock so the CPU cannot sleep mid-GPS read while in a pocket.
      */
     suspend fun evaluateFromFreshSensors(
         sourceLabel: String,
         hintEvent: GeofenceEventType? = null,
         fallbackLat: Double? = null,
-        fallbackLon: Double? = null
+        fallbackLon: Double? = null,
+        directLocation: android.location.Location? = null
     ): AutoCheckOutcome {
-        val settings = settingsRepo.getSettings()
-        if (!settings.autoTrackingEnabled) {
-            return AutoCheckOutcome(false, messageTr = "Otomatik takip kapalı")
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val wakeLock = pm?.newWakeLock(
+            android.os.PowerManager.PARTIAL_WAKE_LOCK,
+            "PuantajTakip:AutoEvalLock"
+        )?.apply {
+            setReferenceCounted(false)
+            runCatching { acquire(30_000L) }
         }
-        if (!settings.isWorkplaceConfiguredForMode) {
-            val msg = "İşyeri konumu/Wi-Fi tanımlanmamış"
-            logStore.append(sourceLabel, msg)
-            return AutoCheckOutcome(false, messageTr = msg)
+
+        return try {
+            val settings = settingsRepo.getSettings()
+            if (!settings.autoTrackingEnabled) {
+                return AutoCheckOutcome(false, messageTr = "Otomatik takip kapalı")
+            }
+            if (!settings.isWorkplaceConfiguredForMode) {
+                val msg = "İşyeri konumu/Wi-Fi tanımlanmamış"
+                logStore.append(sourceLabel, msg)
+                return AutoCheckOutcome(false, messageTr = msg)
+            }
+
+            val reading = sensorMonitor.readSensors(
+                preferFreshGpsTime = true,
+                freshLocationTimeoutMillis = 12_000L,
+                maxLastLocationAgeMillis = AutoTrackingPolicy.MAX_FRESH_LAST_LOCATION_AGE_MILLIS,
+                directLocation = directLocation
+            )
+            val usedFallback = reading.latitude == null && fallbackLat != null && fallbackLon != null
+            val lat = reading.latitude ?: fallbackLat
+            val lon = reading.longitude ?: fallbackLon
+            val accuracy = if (usedFallback) null else reading.accuracyMeters
+
+            val snapshot = WorkplaceVerifier.evaluate(
+                settings = settings,
+                currentLat = lat,
+                currentLon = lon,
+                accuracyMeters = accuracy,
+                rawWifiSsid = reading.wifiSsid,
+                hasLocationPermission = reading.hasLocationPermission,
+                isLocationEnabled = reading.isLocationEnabled
+            )
+
+            val trustedTime = reading.gpsTimestamp
+                ?: gpsClock.obtainTrustedTime(preferFreshFix = true, timeoutMillis = 12_000L)
+
+            evaluateSnapshot(
+                sourceLabel = if (usedFallback) "$sourceLabel (Tetik konumu)" else sourceLabel,
+                settings = settings,
+                snapshot = snapshot,
+                trustedTime = trustedTime,
+                hintEvent = hintEvent
+            )
+        } finally {
+            wakeLock?.let { if (it.isHeld) runCatching { it.release() } }
         }
-
-        val reading = sensorMonitor.readSensors(preferFreshGpsTime = true)
-        val lat = reading.latitude ?: fallbackLat
-        val lon = reading.longitude ?: fallbackLon
-
-        val snapshot = WorkplaceVerifier.evaluate(
-            settings = settings,
-            currentLat = lat,
-            currentLon = lon,
-            accuracyMeters = reading.accuracyMeters,
-            rawWifiSsid = reading.wifiSsid,
-            hasLocationPermission = reading.hasLocationPermission,
-            isLocationEnabled = reading.isLocationEnabled
-        )
-
-        val trustedTime = reading.gpsTimestamp
-            ?: gpsClock.obtainTrustedTime(preferFreshFix = true, timeoutMillis = 12_000L)
-
-        return evaluateSnapshot(
-            sourceLabel = sourceLabel,
-            settings = settings,
-            snapshot = snapshot,
-            trustedTime = trustedTime,
-            hintEvent = hintEvent
-        )
     }
 
     /**
@@ -118,18 +140,22 @@ class AutoAttendanceProcessor(private val context: Context) {
         val dist = snapshot.distanceMeters
         val maxRadius = settings.effectiveRadiusMeters
 
-        // Determine effective presence event strictly using <= 50m GPS and/or Wi-Fi verification
+        // Determine effective presence event strictly using <= 100m GPS and/or Wi-Fi verification
+        val reliableExit = activeShift != null && AutoTrackingPolicy.isReliableForAutoExit(
+            distanceMeters = dist,
+            accuracyMeters = snapshot.accuracyMeters,
+            maxRadiusMeters = maxRadius,
+            isWifiMatched = snapshot.isWifiMatched,
+            hasExitHint = hintEvent == GeofenceEventType.EXIT
+        )
         val effectiveEvent: GeofenceEventType? = when {
             snapshot.isAllowed -> GeofenceEventType.ENTER
-            // Only treat as EXIT when we have a confirmed location outside maxRadius AND not on office Wi-Fi
-            activeShift != null && !snapshot.isWifiMatched && dist != null && dist > maxRadius -> {
-                GeofenceEventType.EXIT
-            }
+            reliableExit -> GeofenceEventType.EXIT
             else -> null
         }
 
         if (effectiveEvent == null) {
-            // If woken by outer 150m Geofence ENTER while walking toward the 50m inner zone, request a follow-up check
+            // If woken by outer 150m Geofence ENTER while walking toward the inner zone (<= 100m), request a follow-up check
             val approachingSite = hintEvent == GeofenceEventType.ENTER &&
                 activeShift == null &&
                 !recentlyCheckedOut &&
@@ -137,11 +163,12 @@ class AutoAttendanceProcessor(private val context: Context) {
                 dist <= WorkplaceGeofenceManager.OUTER_WAKEUP_RADIUS_METERS * 1.5
 
             val distStr = dist?.let { "${it.roundToInt()} m (sınır: ${maxRadius.roundToInt()} m)" } ?: "GPS yok"
+            val accStr = snapshot.accuracyMeters?.let { ", ±${it.roundToInt()} m" } ?: ""
             val wifiStr = snapshot.connectedWifiSsid?.let { ", Wi-Fi: $it" } ?: ""
             val msg = if (approachingSite) {
-                "İşyerine yaklaşılıyor ($distStr$wifiStr) — 90 sn sonra tekrar kontrol edilecek"
+                "İşyerine yaklaşılıyor ($distStr$accStr$wifiStr) — 90 sn sonra tekrar kontrol edilecek"
             } else {
-                "Alan dışı / beklemede ($distStr$wifiStr)"
+                "Alan dışı / beklemede ($distStr$accStr$wifiStr)"
             }
             logStore.append(sourceLabel, msg, trustedTime.utcEpochMillis)
             return AutoCheckOutcome(

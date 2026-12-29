@@ -21,11 +21,14 @@ import com.puantajtakip.app.data.model.AttendanceRecord
 object AutoAttendanceNotificationHelper {
 
     const val SILENT_CHANNEL_ID = "auto_attendance_silent_channel"
+    const val TRACKING_CHANNEL_ID = "auto_tracking_service_channel"
+    const val TRACKING_NOTIFICATION_ID = 3100
     private const val NOTIFICATION_ID_CHECK_IN = 3101
     private const val NOTIFICATION_ID_CHECK_OUT = 3102
 
     fun ensureSilentChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val channel = NotificationChannel(
                 SILENT_CHANNEL_ID,
                 "Otomatik Giriş / Çıkış (Sessiz)",
@@ -37,9 +40,55 @@ object AutoAttendanceNotificationHelper {
                 enableLights(false)
                 setShowBadge(false)
             }
+            nm?.createNotificationChannel(channel)
+            ensureTrackingChannel(context)
+        }
+    }
+
+    fun ensureTrackingChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val channel = NotificationChannel(
+                TRACKING_CHANNEL_ID,
+                "Arka Plan Konum Takibi",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                description = "Telefon cepte ve ekran kapalıyken otomatik giriş-çıkış algılamak için sessiz servis bildirimi."
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                setShowBadge(false)
+            }
             nm?.createNotificationChannel(channel)
         }
+    }
+
+    fun buildTrackingNotification(
+        context: Context,
+        statusText: String = "İşyeri giriş/çıkışı arka planda takip ediliyor"
+    ): android.app.Notification {
+        ensureTrackingChannel(context)
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            TRACKING_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, TRACKING_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle("Puantaj Takip • Otomatik takip aktif")
+            .setContentText(statusText)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(pendingIntent)
+            .build()
     }
 
     fun showSilentCheckInNotification(context: Context, record: AttendanceRecord): Boolean {

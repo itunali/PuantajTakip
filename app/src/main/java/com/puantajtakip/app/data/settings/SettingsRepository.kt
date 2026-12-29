@@ -42,7 +42,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     val settingsFlow: Flow<WorkplaceSettings> = context.settingsDataStore.data.map { prefs ->
-        val rawRadius = prefs[Keys.ALLOWED_RADIUS_METERS] ?: WorkplaceSettings.MAX_ALLOWED_RADIUS_METERS
+        val rawRadius = prefs[Keys.ALLOWED_RADIUS_METERS] ?: WorkplaceSettings.DEFAULT_ALLOWED_RADIUS_METERS
         WorkplaceSettings(
             employeeName = prefs[Keys.EMPLOYEE_NAME] ?: "",
             workplaceAddress = prefs[Keys.WORKPLACE_ADDRESS] ?: "",

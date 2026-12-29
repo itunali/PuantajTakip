@@ -60,13 +60,21 @@ class WorkplaceGeofenceManager(private val context: Context) {
         return PendingIntent.getBroadcast(context, GEOFENCE_REQUEST_CODE, intent, flags)
     }
 
+    private val prefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private val logStore by lazy { AutoAttendanceLogStore(context) }
+
     @SuppressLint("MissingPermission")
-    suspend fun syncGeofence(settings: WorkplaceSettings): GeofenceSyncResult {
-        // Always sync the 15-minute periodic backup worker alongside Geofence
+    suspend fun syncGeofence(settings: WorkplaceSettings, force: Boolean = false): GeofenceSyncResult {
+        // Always sync the 15-minute periodic backup worker AND the 10-minute Doze-proof AlarmManager heartbeat
         AutoAttendanceWorkScheduler.syncPeriodicMonitor(context, settings)
+        AutoAttendanceAlarmScheduler.syncHeartbeat(context, settings)
 
         if (!settings.autoTrackingEnabled) {
             removeGeofence()
+            prefs.edit().remove(KEY_FINGERPRINT).apply()
             return GeofenceSyncResult.DISABLED
         }
 
@@ -74,6 +82,7 @@ class WorkplaceGeofenceManager(private val context: Context) {
         val lon = settings.officeLongitude
         if (lat == null || lon == null) {
             removeGeofence()
+            prefs.edit().remove(KEY_FINGERPRINT).apply()
             return GeofenceSyncResult.MISSING_GPS_COORDS
         }
 
@@ -85,19 +94,28 @@ class WorkplaceGeofenceManager(private val context: Context) {
             return GeofenceSyncResult.MISSING_BACKGROUND_LOCATION
         }
 
+        val wakeupRadius = maxOf(settings.effectiveRadiusMeters, OUTER_WAKEUP_RADIUS_METERS)
+        val fingerprint = AutoTrackingPolicy.geofenceFingerprint(settings, wakeupRadius)
+        val lastRegistered = prefs.getString(KEY_FINGERPRINT, null)
+        if (!force && lastRegistered == fingerprint) {
+            return GeofenceSyncResult.ACTIVE
+        }
+
         removeGeofence()
 
         // Google Play Services GeofencingClient reliably wakes apps at >= 150m radius.
-        // Upon wakeup, AutoAttendanceWorker polls fresh high-accuracy GPS and strictly enforces
-        // settings.effectiveRadiusMeters (<= 50m).
-        val wakeupRadius = maxOf(settings.effectiveRadiusMeters, OUTER_WAKEUP_RADIUS_METERS)
+        // Upon wakeup, AutoTrackingService / AutoAttendanceWorker polls fresh high-accuracy GPS
+        // and strictly enforces settings.effectiveRadiusMeters (<= 100m).
         val geofence = Geofence.Builder()
             .setRequestId(WORKPLACE_GEOFENCE_ID)
             .setCircularRegion(lat, lon, wakeupRadius)
             .setExpirationDuration(Geofence.NEVER_EXPIRE)
-            .setNotificationResponsiveness(15_000)
+            .setNotificationResponsiveness(5_000)
+            .setLoiteringDelay(20_000)
             .setTransitionTypes(
-                Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT
+                Geofence.GEOFENCE_TRANSITION_ENTER or
+                    Geofence.GEOFENCE_TRANSITION_DWELL or
+                    Geofence.GEOFENCE_TRANSITION_EXIT
             )
             .build()
 
@@ -108,8 +126,12 @@ class WorkplaceGeofenceManager(private val context: Context) {
 
         return runCatching {
             geofencingClient.addGeofences(request, buildGeofencePendingIntent()).await()
+            prefs.edit().putString(KEY_FINGERPRINT, fingerprint).apply()
+            logStore.append("Geofence", "Kayıt aktif (uyandırma: ${wakeupRadius.toInt()} m, sınır: ${settings.effectiveRadiusMeters.toInt()} m)")
             GeofenceSyncResult.ACTIVE
-        }.getOrElse {
+        }.getOrElse { error ->
+            prefs.edit().remove(KEY_FINGERPRINT).apply()
+            logStore.append("Geofence", "Kayıt hatası: ${error.javaClass.simpleName} ${error.message.orEmpty()}")
             GeofenceSyncResult.FAILED
         }
     }
@@ -123,8 +145,10 @@ class WorkplaceGeofenceManager(private val context: Context) {
     companion object {
         const val WORKPLACE_GEOFENCE_ID = "puantaj_workplace_geofence"
         const val ACTION_GEOFENCE_EVENT = "com.puantajtakip.app.ACTION_GEOFENCE_EVENT"
-        /** Outer Play Services wakeup radius; inner <= 50m is strictly enforced by AutoAttendanceProcessor */
+        /** Outer Play Services wakeup radius; inner <= 100m is strictly enforced by AutoAttendanceProcessor */
         const val OUTER_WAKEUP_RADIUS_METERS = 150f
         private const val GEOFENCE_REQUEST_CODE = 4201
+        private const val PREFS_NAME = "geofence_state"
+        private const val KEY_FINGERPRINT = "last_fingerprint"
     }
 }

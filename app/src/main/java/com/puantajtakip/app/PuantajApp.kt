@@ -41,6 +41,11 @@ class PuantajApp : Application() {
             val settings = settingsRepository.getSettings()
             MonthEndScheduler.scheduleNext(this@PuantajApp, settings)
             geofenceManager.syncGeofence(settings)
+            com.puantajtakip.app.location.AutoTrackingService.sync(
+                context = this@PuantajApp,
+                settings = settings,
+                fromForeground = false
+            )
             PuantajWidgetProvider.updateAllWidgets(this@PuantajApp)
         }
     }

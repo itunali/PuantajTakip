@@ -111,8 +111,8 @@ class WorkplaceVerifierTest {
     }
 
     @Test
-    fun evaluate_gpsRadiusStrictlyCappedAt50Meters() {
-        // Even if raw allowedRadiusMeters were 200m, effective limit must be 50m
+    fun evaluate_gpsRadiusStrictlyCappedAt100Meters() {
+        // Even if raw allowedRadiusMeters were 200m, effective limit must be 100m
         val settings = WorkplaceSettings(
             verificationMode = VerificationMode.GPS_ONLY,
             officeLatitude = 41.0000,
@@ -120,10 +120,10 @@ class WorkplaceVerifierTest {
             allowedRadiusMeters = 200f
         )
 
-        // ~78m away (0.0007 deg lat) -> must be REJECTED
+        // ~122m away (0.0011 deg lat) -> must be REJECTED
         val tooFar = WorkplaceVerifier.evaluate(
             settings = settings,
-            currentLat = 41.0007,
+            currentLat = 41.0011,
             currentLon = 29.0000,
             accuracyMeters = 5f,
             rawWifiSsid = null,
@@ -133,17 +133,17 @@ class WorkplaceVerifierTest {
         assertFalse(tooFar.isWithinGpsRadius)
         assertFalse(tooFar.isAllowed)
 
-        // ~33m away (0.0003 deg lat) -> must be ALLOWED
-        val within50m = WorkplaceVerifier.evaluate(
+        // ~78m away (0.0007 deg lat) -> must be ALLOWED (<= 100m)
+        val within100m = WorkplaceVerifier.evaluate(
             settings = settings,
-            currentLat = 41.0003,
+            currentLat = 41.0007,
             currentLon = 29.0000,
             accuracyMeters = 5f,
             rawWifiSsid = null,
             hasLocationPermission = true,
             isLocationEnabled = true
         )
-        assertTrue(within50m.isWithinGpsRadius)
-        assertTrue(within50m.isAllowed)
+        assertTrue(within100m.isWithinGpsRadius)
+        assertTrue(within100m.isAllowed)
     }
 }

@@ -215,7 +215,7 @@ fun AdminSettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     SettingsInfoRow(
                         label = "İzin Verilen GPS Yarıçapı",
-                        value = "${radiusMeters.roundToInt()} metre (En fazla 50 m)"
+                        value = "${radiusMeters.roundToInt()} metre (En fazla 100 m)"
                     )
                     Spacer(Modifier.height(8.dp))
                     SettingsInfoRow(
@@ -267,7 +267,7 @@ fun AdminSettingsScreen(
                 }
             }
 
-            // 2. Workplace Address & GPS Location (Max 50m)
+            // 2. Workplace Address & GPS Location (Max 100m)
             item {
                 SettingsSectionCard(title = "İşyeri Adresi ve GPS Konumu") {
                     OutlinedTextField(
@@ -340,7 +340,7 @@ fun AdminSettingsScreen(
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
-                                text = "${radiusMeters.roundToInt()} m / maks. 50 m",
+                                text = "${radiusMeters.roundToInt()} m / maks. 100 m",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -350,18 +350,21 @@ fun AdminSettingsScreen(
                     }
 
                     Slider(
-                        value = radiusMeters.coerceIn(15f, 50f),
+                        value = radiusMeters.coerceIn(
+                            WorkplaceSettings.MIN_ALLOWED_RADIUS_METERS,
+                            WorkplaceSettings.MAX_ALLOWED_RADIUS_METERS
+                        ),
                         onValueChange = { radiusMeters = (it / 5f).roundToInt() * 5f },
                         valueRange = WorkplaceSettings.MIN_ALLOWED_RADIUS_METERS..WorkplaceSettings.MAX_ALLOWED_RADIUS_METERS,
-                        steps = 6 // 15, 20, 25, 30, 35, 40, 45, 50 m
+                        steps = 16 // 15, 20, 25, ..., 100 m
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("15 m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("30 m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("50 m (Maks.)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("50 m", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("100 m (Maks.)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -855,7 +858,7 @@ private fun AdminSecurityBanner(
                         text = when {
                             !isPinConfigured -> "İşyeri adresi, konum ve rapor şifreleme için PIN belirleyip kilitleyin; böylece çalışan değişiklik yapamaz."
                             isAdminUnlocked -> "İşyeri adresi, GPS konumu, yarıçap ve kuralları düzenleyebilirsiniz. Sekmeden çıkınca otomatik kilitlenir."
-                            else -> "Hile önleme aktif: İşyeri adresi, GPS konumu (≤50 m), Wi-Fi, rapor alıcısı ve kurallar sadece yönetici PIN'i ile değiştirilebilir."
+                            else -> "Hile önleme aktif: İşyeri adresi, GPS konumu (≤100 m), Wi-Fi, rapor alıcısı ve kurallar sadece yönetici PIN'i ile değiştirilebilir."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = contentColor.copy(alpha = 0.9f)

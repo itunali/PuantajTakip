@@ -79,8 +79,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.refreshBatteryOptimizationState()
         viewModel.refreshVerification()
-        viewModel.syncGeofence()
+        viewModel.syncGeofence(force = false, fromForeground = true)
     }
 
     override fun onPause() {
@@ -110,6 +111,8 @@ private fun PuantajRootScreen(
     val gpsTimestamp by viewModel.gpsTimestamp.collectAsStateWithLifecycle()
     val geofenceStatus by viewModel.geofenceStatus.collectAsStateWithLifecycle()
     val autoCheckLogs by viewModel.autoCheckLogs.collectAsStateWithLifecycle()
+    val isPocketServiceRunning by viewModel.isPocketServiceRunning.collectAsStateWithLifecycle()
+    val isBatteryOptimizationIgnored by viewModel.isBatteryOptimizationIgnored.collectAsStateWithLifecycle()
     val isAdminUnlocked by viewModel.isAdminUnlocked.collectAsStateWithLifecycle()
     val adminLockoutSeconds by viewModel.adminLockoutSeconds.collectAsStateWithLifecycle()
     val isCheckingSensors by viewModel.isCheckingSensors.collectAsStateWithLifecycle()
@@ -126,13 +129,13 @@ private fun PuantajRootScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         viewModel.refreshVerification(preferFreshGpsTime = true)
-        viewModel.syncGeofence()
+        viewModel.syncGeofence(force = true, fromForeground = true)
     }
 
     val backgroundLocationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        viewModel.syncGeofence()
+        viewModel.syncGeofence(force = true, fromForeground = true)
         if (!granted) {
             viewModel.postMessage("Otomatik giriş/çıkış için Konum iznini 'Her zaman izin ver' olarak ayarlayın.")
         }
@@ -171,7 +174,7 @@ private fun PuantajRootScreen(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             backgroundLocationPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         } else {
-            viewModel.syncGeofence()
+            viewModel.syncGeofence(force = true, fromForeground = true)
         }
     }
 
@@ -237,7 +240,8 @@ private fun PuantajRootScreen(
                     readLiveGpsTime = viewModel::readLiveGpsTime,
                     geofenceStatus = geofenceStatus,
                     autoCheckLogs = autoCheckLogs,
-                    isBatteryOptimizationIgnored = viewModel.isBatteryOptimizationIgnored(),
+                    isPocketServiceRunning = isPocketServiceRunning,
+                    isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
                     isCheckingSensors = isCheckingSensors,
                     isBusyAction = isBusyAction,
                     activeShift = activeShift,
@@ -254,12 +258,20 @@ private fun PuantajRootScreen(
                     onRequestBackgroundLocationPermission = requestBackgroundLocation,
                     onOpenBatterySettings = {
                         val ctx = viewModel.getApplication<android.app.Application>()
-                        val intent = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                        val directIntent = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = android.net.Uri.parse("package:${ctx.packageName}")
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        runCatching { ctx.startActivity(intent) }.onFailure {
-                            viewModel.postMessage("Ayarlar → Uygulamalar → Puantaj Takip → Pil → Kısıtlanmamış seçeneğini açın.")
+                        val fallbackIntent = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
+                        runCatching { ctx.startActivity(directIntent) }
+                            .onFailure {
+                                runCatching { ctx.startActivity(fallbackIntent) }
+                                    .onFailure {
+                                        viewModel.postMessage("Ayarlar → Uygulamalar → Puantaj Takip → Pil → Kısıtlanmamış seçeneğini açın.")
+                                    }
+                            }
                     },
                     onOpenSettings = { viewModel.selectTab(AppTab.ADMIN) },
                     onCheckIn = viewModel::performCheckIn,

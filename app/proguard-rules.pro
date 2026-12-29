@@ -7,6 +7,8 @@
 -keep class com.puantajtakip.app.worker.** { *; }
 -keep class com.puantajtakip.app.widget.** { *; }
 -keep class com.puantajtakip.app.location.GeofenceBroadcastReceiver { *; }
+-keep class com.puantajtakip.app.location.AutoAttendanceAlarmReceiver { *; }
+-keep class com.puantajtakip.app.location.AutoTrackingService { *; }
 -keep public class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

@@ -1,16 +1,20 @@
 package com.puantajtakip.app.worker
 
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.puantajtakip.app.data.settings.WorkplaceSettings
+import com.puantajtakip.app.location.AutoAttendanceAlarmScheduler
 import com.puantajtakip.app.location.AutoAttendanceProcessor
 import com.puantajtakip.app.location.GeofenceEventType
 import java.util.concurrent.TimeUnit
@@ -23,6 +27,25 @@ class AutoAttendanceWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val notification = AutoAttendanceNotificationHelper.buildTrackingNotification(
+            context = applicationContext,
+            statusText = "Konum ve GPS uydu saati kontrol ediliyor..."
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                AutoAttendanceNotificationHelper.TRACKING_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            )
+        } else {
+            ForegroundInfo(
+                AutoAttendanceNotificationHelper.TRACKING_NOTIFICATION_ID,
+                notification
+            )
+        }
+    }
 
     override suspend fun doWork(): Result {
         val source = inputData.getString(KEY_SOURCE) ?: "Periyodik Kontrol"
@@ -42,8 +65,13 @@ class AutoAttendanceWorker(
         )
 
         // When approaching via the 150m outer geofence, schedule up to 2 short follow-up checks (90s apart)
-        // so entering the inner <=50m workplace zone is captured promptly.
+        // using both AlarmManager.setAndAllowWhileIdle (Doze-proof) and WorkManager.
         if (outcome.shouldScheduleApproachFollowUp && attempt < MAX_APPROACH_FOLLOWUPS) {
+            AutoAttendanceAlarmScheduler.scheduleFollowUp(
+                context = applicationContext,
+                attempt = attempt + 1,
+                hintEvent = GeofenceEventType.ENTER
+            )
             AutoAttendanceWorkScheduler.scheduleApproachFollowUp(
                 context = applicationContext,
                 nextAttempt = attempt + 1
@@ -136,9 +164,10 @@ object AutoAttendanceWorkScheduler {
             .setInputData(data)
             .build()
 
+        // KEEP avoids resetting the 15-minute timer every time the user opens the app.
         wm.enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            ExistingPeriodicWorkPolicy.KEEP,
             periodicRequest
         )
     }

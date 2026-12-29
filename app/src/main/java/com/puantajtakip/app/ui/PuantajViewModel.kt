@@ -53,10 +53,19 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
     val autoCheckLogs: StateFlow<List<String>> = autoAttendanceLogStore.logsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun isBatteryOptimizationIgnored(): Boolean {
+    val isPocketServiceRunning: StateFlow<Boolean> = com.puantajtakip.app.location.AutoTrackingService.isRunningFlow
+
+    private val _isBatteryOptimizationIgnored = MutableStateFlow(checkBatteryOptimizationIgnored())
+    val isBatteryOptimizationIgnored: StateFlow<Boolean> = _isBatteryOptimizationIgnored.asStateFlow()
+
+    private fun checkBatteryOptimizationIgnored(): Boolean {
         val pm = app.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
             ?: return true
         return pm.isIgnoringBatteryOptimizations(app.packageName)
+    }
+
+    fun refreshBatteryOptimizationState() {
+        _isBatteryOptimizationIgnored.value = checkBatteryOptimizationIgnored()
     }
 
     private val _selectedTab = MutableStateFlow(AppTab.HOME)
@@ -222,7 +231,12 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
             settingsRepo.setAdminPin(newPin)
             val saved = settingsRepo.getSettings()
             MonthEndScheduler.scheduleNext(app, saved)
-            _geofenceStatus.value = geofenceManager.syncGeofence(saved)
+            _geofenceStatus.value = geofenceManager.syncGeofence(saved, force = true)
+            com.puantajtakip.app.location.AutoTrackingService.sync(
+                context = app,
+                settings = saved,
+                fromForeground = true
+            )
             _isAdminUnlocked.value = false
             evaluateLatestSensors(preferFreshGpsTime = false)
             _snackbarMessage.value = "İşyeri ayarları kaydedildi ve Yönetici PIN'i ile kilitlendi."
@@ -264,10 +278,15 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
         _snackbarMessage.value = message
     }
 
-    fun syncGeofence() {
+    fun syncGeofence(force: Boolean = false, fromForeground: Boolean = false) {
         viewModelScope.launch {
             val currentSettings = settingsRepo.getSettings()
-            _geofenceStatus.value = geofenceManager.syncGeofence(currentSettings)
+            _geofenceStatus.value = geofenceManager.syncGeofence(currentSettings, force = force)
+            com.puantajtakip.app.location.AutoTrackingService.sync(
+                context = app,
+                settings = currentSettings,
+                fromForeground = fromForeground
+            )
         }
     }
 
@@ -417,7 +436,12 @@ class PuantajViewModel(application: Application) : AndroidViewModel(application)
             }
             settingsRepo.saveAdminSettings(updated)
             val saved = settingsRepo.getSettings()
-            val geoResult = geofenceManager.syncGeofence(saved)
+            val geoResult = geofenceManager.syncGeofence(saved, force = true)
+            com.puantajtakip.app.location.AutoTrackingService.sync(
+                context = app,
+                settings = saved,
+                fromForeground = true
+            )
             _geofenceStatus.value = geoResult
             evaluateLatestSensors(preferFreshGpsTime = false)
             com.puantajtakip.app.widget.PuantajWidgetProvider.updateAllWidgets(app)

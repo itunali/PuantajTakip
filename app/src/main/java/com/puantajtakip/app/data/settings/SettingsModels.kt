@@ -31,8 +31,8 @@ data class WorkplaceSettings(
     val verificationMode: VerificationMode = VerificationMode.GPS_OR_WIFI,
     val officeLatitude: Double? = null,
     val officeLongitude: Double? = null,
-    /** Allowed GPS radius in meters — strictly capped at 50m maximum */
-    val allowedRadiusMeters: Float = MAX_ALLOWED_RADIUS_METERS,
+    /** Allowed GPS radius in meters — strictly capped at 100m maximum */
+    val allowedRadiusMeters: Float = DEFAULT_ALLOWED_RADIUS_METERS,
     val allowedWifiSsids: String = "",
     val monthEndReminderEnabled: Boolean = true,
     val reminderHour: Int = 18,
@@ -85,6 +85,7 @@ data class WorkplaceSettings(
 
     companion object {
         const val MIN_ALLOWED_RADIUS_METERS = 15f
-        const val MAX_ALLOWED_RADIUS_METERS = 50f
+        const val DEFAULT_ALLOWED_RADIUS_METERS = 50f
+        const val MAX_ALLOWED_RADIUS_METERS = 100f
     }
 }
